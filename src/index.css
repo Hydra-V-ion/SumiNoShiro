@@ -1,0 +1,202 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --washi: #F4EFE6;
+    --parchment: #EAE2D3;
+    --ink-black: #111111;
+    --ink-border: #1A1917;
+    --ink-wash: #292524;
+    --vermilion: #C81D25;
+    --gold-leaf: #B47B2B;
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  html,
+  body,
+  #root {
+    margin: 0;
+    padding: 0;
+    width: 100vw;
+    height: 100vh;
+    overflow: hidden;
+  }
+
+  body {
+    background-color: #F4EFE6;
+    color: #161616;
+    font-family: 'Cormorant Garamond', Georgia, serif;
+    font-size: 16px;
+    -webkit-font-smoothing: antialiased;
+  }
+}
+
+.font-display {
+  font-family: 'Cinzel', Georgia, serif;
+}
+
+.font-editorial {
+  font-family: 'Cormorant Garamond', Georgia, serif;
+}
+
+.font-mono-stats {
+  font-family: 'IBM Plex Mono', monospace;
+}
+
+/* Washi paper grain + airy Sumi-e negative space (Ma) */
+.washi-bg {
+  background-color: #F4EFE6;
+  background-image:
+    radial-gradient(circle at 12% 18%, rgba(26, 25, 23, 0.05) 0%, transparent 42%),
+    radial-gradient(circle at 86% 24%, rgba(200, 29, 37, 0.04) 0%, transparent 34%),
+    radial-gradient(circle at 50% 88%, rgba(26, 25, 23, 0.06) 0%, transparent 48%),
+    url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)' opacity='0.042'/%3E%3C/svg%3E");
+}
+
+@layer components {
+  /* Organic Sumi-e woodblock panel on warm Washi parchment */
+  .parchment-panel {
+    position: relative;
+    background-color: #EFE8D8;
+    background-image: radial-gradient(circle at 90% 10%, rgba(22, 22, 22, 0.04) 0%, transparent 55%);
+    border: 1px solid rgba(22, 22, 22, 0.35);
+    box-shadow: 0 4px 16px rgba(22, 22, 22, 0.08);
+  }
+
+  .sumi-brush-frame {
+    position: relative;
+  }
+  .sumi-brush-frame::after {
+    content: '';
+    position: absolute;
+    inset: -1px;
+    border: 1.5px solid rgba(22, 22, 22, 0.24);
+    pointer-events: none;
+    filter: url(#sumi-brush);
+    opacity: 0.85;
+  }
+}
+
+.parchment-card {
+  background-color: #FAF6EE;
+  border: 1px solid rgba(22, 22, 22, 0.35);
+  box-shadow: 0 4px 14px rgba(22, 22, 22, 0.08);
+}
+
+.hanko-seal {
+  background-color: #C81D25;
+  color: #FAF8F5;
+  border: 1px solid rgba(138, 17, 23, 0.75);
+  box-shadow: 0 3px 10px rgba(200, 29, 37, 0.22);
+}
+
+/* Pulsing Vermilion Halo for Interactive Tutorial */
+@keyframes tutorialPulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(200, 29, 37, 0.85), 0 0 0 3px #C81D25;
+  }
+  50% {
+    box-shadow: 0 0 0 10px rgba(200, 29, 37, 0), 0 0 0 4px #C81D25;
+  }
+}
+
+.tutorial-pulse {
+  animation: tutorialPulse 1.35s infinite ease-in-out;
+  position: relative;
+  z-index: 35;
+}
+
+@keyframes hankoStamp {
+  0% {
+    transform: scale(1.5) rotate(-10deg);
+    opacity: 0;
+  }
+  50% {
+    transform: scale(0.94) rotate(-2deg);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1) rotate(-3deg);
+    opacity: 1;
+  }
+}
+
+@keyframes cardSlideIn {
+  0% {
+    transform: translateY(-10px) scale(0.96);
+    opacity: 0;
+  }
+  100% {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes petalFall {
+  0% {
+    transform: translate3d(0, -10vh, 0) rotate(0deg);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.72;
+  }
+  88% {
+    opacity: 0.65;
+  }
+  100% {
+    transform: translate3d(90px, 105vh, 0) rotate(320deg);
+    opacity: 0;
+  }
+}
+
+.animate-hanko-stamp {
+  animation: hankoStamp 0.32s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-card-slide {
+  animation: cardSlideIn 0.25s ease-out forwards;
+}
+
+.animate-petal {
+  animation: petalFall var(--dur, 11s) linear var(--delay, 0s) infinite;
+}
+
+/* Calligraphic Ensō brush circle animation on card fusion */
+@keyframes ensoDraw {
+  0% {
+    stroke-dashoffset: 340;
+    opacity: 0.95;
+    transform: scale(0.82) rotate(-25deg);
+  }
+  55% {
+    stroke-dashoffset: 25;
+    opacity: 0.9;
+    transform: scale(1.04) rotate(8deg);
+  }
+  100% {
+    stroke-dashoffset: 18;
+    opacity: 0;
+    transform: scale(1.12) rotate(18deg);
+  }
+}
+
+.animate-enso {
+  stroke-dasharray: 340;
+  animation: ensoDraw 0.78s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  transform-origin: center;
+}
+
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: #EAE2D3;
+}
+::-webkit-scrollbar-thumb {
+  background: #3D3A35;
+  border: 1px solid #1A1917;
+}

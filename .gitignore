@@ -1,0 +1,29 @@
+# Dépendances et builds
+node_modules/
+dist/
+dist-ssr/
+*.local
+
+# Logs et caches
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.eslintcache
+.vite/
+*.tsbuildinfo
+
+# Environnements et secrets
+.env
+.env.*
+!.env.example
+
+# Éditeurs et OS
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+
+# Déploiement temporaire
+.gh-pages/
