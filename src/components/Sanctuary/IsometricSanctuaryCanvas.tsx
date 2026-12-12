@@ -809,11 +809,16 @@ export const IsometricSanctuaryCanvas: React.FC<IsoCanvasProps> = ({
 
   const camRef = useRef({ x: 0, y: 115, zoom: 0.95 });
   const sizeRef = useRef({ w: 960, h: 560, dpr: 1 });
-  const dragRef = useRef({ active: false, startX: 0, startY: 0, camStartX: 0, camStartY: 0, moved: false });
-  const pinchRef = useRef<{ active: boolean; startDist: number; startZoom: number }>({
-    active: false,
-    startDist: 0,
-    startZoom: 1,
+  const activePointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const gestureRef = useRef({
+    startX: 0,
+    startY: 0,
+    camStartX: 0,
+    camStartY: 0,
+    hasMoved: false,
+    wasMultiTouch: false,
+    pinchStartDist: 0,
+    pinchStartZoom: 1,
   });
   const inkFxRef = useRef(new SanctuaryInkFX());
   const prevBuildingLevelsRef = useRef<Map<string, number>>(
@@ -1318,27 +1323,78 @@ export const IsometricSanctuaryCanvas: React.FC<IsoCanvasProps> = ({
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    dragRef.current = {
-      active: true,
-      startX: e.clientX,
-      startY: e.clientY,
-      camStartX: camRef.current.x,
-      camStartY: camRef.current.y,
-      moved: false,
-    };
+    // Only primary mouse button for mouse; all touches allowed for touch/pen
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore if pointer capture is unavailable
+    }
+
+    const pointers = activePointersRef.current;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (pointers.size === 1) {
+      gestureRef.current = {
+        startX: e.clientX,
+        startY: e.clientY,
+        camStartX: camRef.current.x,
+        camStartY: camRef.current.y,
+        hasMoved: false,
+        wasMultiTouch: false,
+        pinchStartDist: 0,
+        pinchStartZoom: camRef.current.zoom,
+      };
+    } else if (pointers.size >= 2) {
+      // Multi-touch detected: immediately cancel placement preview & block building for the entire gesture
+      gestureRef.current.wasMultiTouch = true;
+      gestureRef.current.hasMoved = true;
+      hoverTileRef.current = null;
+      onHoverPreviewChange(null);
+
+      const pts = Array.from(pointers.values());
+      const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      gestureRef.current.pinchStartDist = Math.max(1, dist);
+      gestureRef.current.pinchStartZoom = camRef.current.zoom;
+    }
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (dragRef.current.active) {
-      const dx = e.clientX - dragRef.current.startX;
-      const dy = e.clientY - dragRef.current.startY;
-      if (Math.hypot(dx, dy) > 6) {
-        dragRef.current.moved = true;
+    const pointers = activePointersRef.current;
+
+    if (pointers.has(e.pointerId)) {
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      if (pointers.size >= 2) {
+        gestureRef.current.wasMultiTouch = true;
+        gestureRef.current.hasMoved = true;
+        const pts = Array.from(pointers.values());
+        const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+        const ratio = dist / Math.max(1, gestureRef.current.pinchStartDist);
+        const nextZoom = Math.max(0.45, Math.min(1.8, gestureRef.current.pinchStartZoom * ratio));
+        camRef.current.zoom = nextZoom;
+        setZoomDisplay(Math.round(nextZoom * 100));
+        return;
       }
-      camRef.current.x = dragRef.current.camStartX + dx;
-      camRef.current.y = dragRef.current.camStartY + dy;
+
+      // Single active pointer (and never multi-touch in this gesture): pan camera
+      if (!gestureRef.current.wasMultiTouch) {
+        const dx = e.clientX - gestureRef.current.startX;
+        const dy = e.clientY - gestureRef.current.startY;
+        if (Math.hypot(dx, dy) > 10) {
+          gestureRef.current.hasMoved = true;
+          hoverTileRef.current = null;
+          onHoverPreviewChange(null);
+        }
+        camRef.current.x = gestureRef.current.camStartX + dx;
+        camRef.current.y = gestureRef.current.camStartY + dy;
+      }
       return;
     }
+
+    // Hover preview (mouse only, when no pointer is pressed)
+    if (e.pointerType !== 'mouse') return;
 
     const tile = getTileFromClientPos(e.clientX, e.clientY);
     hoverTileRef.current = tile;
@@ -1366,11 +1422,33 @@ export const IsometricSanctuaryCanvas: React.FC<IsoCanvasProps> = ({
     }
   };
 
-  const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const wasMoved = dragRef.current.moved;
-    dragRef.current.active = false;
-    if (wasMoved) return;
+  const handlePointerEnd = (e: React.PointerEvent<HTMLCanvasElement>, isCancel = false) => {
+    const pointers = activePointersRef.current;
+    const wasTracked = pointers.delete(e.pointerId);
 
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Ignore release errors
+    }
+
+    // Wait until ALL fingers/pointers are lifted before evaluating or resetting the gesture
+    if (pointers.size > 0) {
+      return;
+    }
+
+    const { hasMoved, wasMultiTouch } = gestureRef.current;
+    gestureRef.current.hasMoved = false;
+    gestureRef.current.wasMultiTouch = false;
+
+    // Never place or click if cancelled, multi-touch (pinch), or moved > 10px (pan)
+    if (!wasTracked || isCancel || wasMultiTouch || hasMoved) {
+      return;
+    }
+
+    // Valid single tap: check harvest bubbles first, then tile click
     const canvas = canvasRef.current;
     if (canvas) {
       const rect = canvas.getBoundingClientRect();
@@ -1392,44 +1470,10 @@ export const IsometricSanctuaryCanvas: React.FC<IsoCanvasProps> = ({
     }
   };
 
-  const handleTouchStart = (e: React.TouchEvent<HTMLCanvasElement>) => {
-    if (e.touches.length === 2) {
-      dragRef.current.active = false;
-      const dist = Math.hypot(
-        e.touches[0].clientX - e.touches[1].clientX,
-        e.touches[0].clientY - e.touches[1].clientY
-      );
-      pinchRef.current = {
-        active: true,
-        startDist: Math.max(1, dist),
-        startZoom: camRef.current.zoom,
-      };
-    }
-  };
-
-  const handleTouchMove = (e: React.TouchEvent<HTMLCanvasElement>) => {
-    if (pinchRef.current.active && e.touches.length === 2) {
-      const dist = Math.hypot(
-        e.touches[0].clientX - e.touches[1].clientX,
-        e.touches[0].clientY - e.touches[1].clientY
-      );
-      const ratio = dist / pinchRef.current.startDist;
-      const nextZoom = Math.max(0.6, Math.min(1.8, pinchRef.current.startZoom * ratio));
-      camRef.current.zoom = nextZoom;
-      setZoomDisplay(Math.round(nextZoom * 100));
-    }
-  };
-
-  const handleTouchEnd = (e: React.TouchEvent<HTMLCanvasElement>) => {
-    if (e.touches.length < 2) {
-      pinchRef.current.active = false;
-    }
-  };
-
   const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
     e.preventDefault();
     const delta = e.deltaY > 0 ? -0.1 : 0.1;
-    camRef.current.zoom = Math.max(0.6, Math.min(1.8, camRef.current.zoom + delta));
+    camRef.current.zoom = Math.max(0.45, Math.min(1.8, camRef.current.zoom + delta));
     setZoomDisplay(Math.round(camRef.current.zoom * 100));
   };
 
@@ -1455,15 +1499,14 @@ export const IsometricSanctuaryCanvas: React.FC<IsoCanvasProps> = ({
         ref={canvasRef}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
+        onPointerUp={(e) => handlePointerEnd(e, false)}
+        onPointerCancel={(e) => handlePointerEnd(e, true)}
         onPointerLeave={() => {
-          dragRef.current.active = false;
-          hoverTileRef.current = null;
-          onHoverPreviewChange(null);
+          if (activePointersRef.current.size === 0) {
+            hoverTileRef.current = null;
+            onHoverPreviewChange(null);
+          }
         }}
-        onTouchStart={handleTouchStart}
-        onTouchMove={handleTouchMove}
-        onTouchEnd={handleTouchEnd}
         onWheel={handleWheel}
         className="w-full h-full block cursor-grab active:cursor-grabbing touch-none"
       />
