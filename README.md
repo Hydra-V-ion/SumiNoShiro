@@ -92,20 +92,6 @@ Déposez vos images `.png` dans `public/assets/` pour remplacer les décors proc
 
 ---
 
-## 🚀 Déploiement sur GitHub Pages
-
-Le projet est déjà configuré pour GitHub Pages (`base: './'` dans `vite.config.ts` et chemins relatifs via `import.meta.env.BASE_URL` pour `public/audio/` et `public/assets/`).
-
-```bash
-# Construire le dossier dist/ puis publier sur la branche gh-pages
-npm run build
-npm run deploy
-```
-
-> **Note :** Vérifiez dans les paramètres de votre dépôt GitHub (*Settings → Pages*) que la source de déploiement pointe bien vers la branche `gh-pages`.
-
----
-
 ## 🧱 Stack Technique
 
 - **Frontend :** React 18, TypeScript, Tailwind CSS v4, Lucide React
