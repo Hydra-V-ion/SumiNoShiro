@@ -38,7 +38,8 @@ export type BuildingId =
   | 'forbidden_library'
   | 'tenshu_castle'
   | 'calligraphy_academy'
-  | 'karesansui_garden';
+  | 'karesansui_garden'
+  | 'legends_pavilion';
 
 export interface BuildingDefinition {
   id: BuildingId;
@@ -48,6 +49,8 @@ export interface BuildingDefinition {
   category: BuildingCategory;
   footprint?: 1 | 2;
   unlockLevel: number;
+  maxCount?: number;
+  maxCountMax?: number;
   description: string;
   synergyHint: string;
   cost: Partial<Resources>;
@@ -257,6 +260,8 @@ export type LaneIndex = 0 | 1 | 2;
 export interface BattlefieldUnit {
   id: string;
   cardId?: string;
+  heroId?: HeroId;
+  enemyArchetype?: 'oni_grunt' | 'oni_brute' | 'ink_specter' | 'crimson_archer' | 'oni_miniboss' | 'oni_warlord';
   side: 'player' | 'enemy';
   name: string;
   kanji: string;
@@ -269,6 +274,11 @@ export interface BattlefieldUnit {
   damage: number;
   attackSpeed: number;
   attackCooldown: number;
+  skillEnergy?: number;
+  skillMaxEnergy?: number;
+  skillName?: string;
+  skillAnim?: number;
+  walkPhase?: number;
   range: number;
   moveSpeed: number;
   radius: number;
@@ -417,6 +427,94 @@ export interface CombatSnapshot {
   enemiesRemaining: number;
 }
 
+export type HeroRarity = 'common' | 'rare' | 'epic' | 'legendary';
+
+export type HeroId =
+  | 'kenta'
+  | 'hana'
+  | 'taro'
+  | 'jiro'
+  | 'benkei'
+  | 'kaze'
+  | 'tomoe'
+  | 'seimei'
+  | 'hanzo'
+  | 'kojiro'
+  | 'musashi'
+  | 'nobunaga';
+
+export type HeroClass =
+  | 'lancer'
+  | 'archer'
+  | 'tank'
+  | 'assassin'
+  | 'healer'
+  | 'mage'
+  | 'cavalry'
+  | 'summoner'
+  | 'swordsman'
+  | 'warlord';
+
+export interface HeroDefinition {
+  id: HeroId;
+  name: string;
+  title: string;
+  kanji: string;
+  rarity: HeroRarity;
+  heroClass: HeroClass;
+  isHistorical: boolean;
+  description: string;
+  skillName: string;
+  skillDescription: string;
+  baseHp: number;
+  baseAtk: number;
+  attackSpeed: number;
+  range: number;
+  moveSpeed: number;
+  skillCooldown: number;
+  colorAccent: string;
+}
+
+export interface OwnedHeroState {
+  level: number;
+  shards: number;
+}
+
+export interface GachaPullResult {
+  heroId: HeroId;
+  isNew: boolean;
+  shardsGained: number;
+  rarity: HeroRarity;
+}
+
+export type PowerId =
+  | 'lightning_blade'
+  | 'crit_mastery'
+  | 'taiko_shockwave'
+  | 'pure_water_heal'
+  | 'signature_awakening'
+  | 'ink_armor'
+  | 'vermilion_petals'
+  | 'cutting_wind';
+
+export interface PowerDefinition {
+  id: PowerId;
+  name: string;
+  kanji: string;
+  description: string;
+  shortBonus: string;
+  accent: string;
+  baseValue: number;
+  unit: string;
+}
+
+export interface EquippedPower {
+  uid: string;
+  powerId: PowerId;
+  rank: 1 | 2 | 3 | 4;
+  assignedHeroId?: HeroId;
+}
+
 export interface SanctuaryState {
   version?: number;
   hasSeenV5Intro?: boolean;
@@ -426,6 +524,10 @@ export interface SanctuaryState {
   scrollFragments: number; // 0..100 -> +1 blankScroll
   cardRanks: Record<string, number>;
   highestActUnlocked: number;
+  highestStageReached: number;
+  ownedHeroes: Partial<Record<HeroId, OwnedHeroState>>;
+  activeSquad: (HeroId | null)[];
+  freeGachaAvailable: boolean;
   unlockedRelics: RelicId[];
   discoveredRecipes: string[];
   scribeLevel: number;
@@ -438,8 +540,16 @@ export interface SanctuaryState {
 export interface ExpeditionState {
   active: boolean;
   actId: number;
+  stage: number;
   waveIndex: number;
   speed: 0 | 1 | 2;
+  runLevel: number;
+  runXp: number;
+  runXpToNext: number;
+  powerSlots: (EquippedPower | null)[];
+  pendingPowerChoices: PowerId[] | null;
+  autoChoiceEnabled: boolean;
+  stageClearBanner: { stage: number; isBoss: boolean; timestamp: number } | null;
   expeditionInk: number;
   maxExpeditionInk: number;
   drawCooldown: number;

@@ -676,6 +676,19 @@ function drawVolumetricBuilding(
       ctx.stroke();
       break;
     }
+
+    case 'legends_pavilion': {
+      drawIsoBox(ctx, cx, cy + 4, 58, 29, 22, '#F4EFE6', '#EAE2D3', '#D4C8B4');
+      drawIrimoyaRoof(ctx, cx, cy - 18, 68, 34, 22, '#C81D25', true);
+      // Golden crest emblem above door
+      ctx.fillStyle = '#B47B2B';
+      ctx.beginPath();
+      ctx.arc(cx, cy - 26, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      drawLanternGlow(ctx, cx - 16, cy - 8, t);
+      drawLanternGlow(ctx, cx + 16, cy - 8, t);
+      break;
+    }
   }
 
   // === 5-TIER ARCHITECTURAL VISUAL EVOLUTION (Niv. 2 -> Niv. 5) ===

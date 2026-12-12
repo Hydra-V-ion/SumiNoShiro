@@ -313,6 +313,17 @@ export const BuildingIllustration: React.FC<BuildingArtProps> = ({
           <circle cx="32" cy="18" r="2.5" fill="#B47B2B" />
         </svg>
       );
+
+    case 'legends_pavilion':
+      return (
+        <svg viewBox="0 0 64 64" className={className} fill="none">
+          <path d="M8 26 Q32 8 56 26 L50 30 H14 Z" fill="#C81D25" stroke="#161616" strokeWidth="2" />
+          <rect x="14" y="30" width="36" height="24" fill="#F4EFE6" stroke="#161616" strokeWidth="2.2" />
+          <path d="M22 50 L42 32 M42 50 L22 32" stroke="#161616" strokeWidth="2.5" strokeLinecap="round" />
+          <circle cx="32" cy="20" r="4" fill="#B47B2B" stroke="#161616" strokeWidth="1.4" />
+          <path d="M10 54 H54" stroke="#161616" strokeWidth="2.5" />
+        </svg>
+      );
   }
 };
 

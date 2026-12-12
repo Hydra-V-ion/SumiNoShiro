@@ -1,27 +1,27 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { soundEngine } from '../audio/soundEngine';
-import { ACTS, BLESSINGS, BUILDINGS, CARDS, getXpForNextLevel } from '../data/gameData';
-import { CombatSimulation, createEmptyLoot } from '../engine/combatEngine';
+import { BUILDINGS, getBuildingMaxCount, getXpForNextLevel } from '../data/gameData';
 import {
-  canCardsFuse,
-  canPlaceFootprint,
-  computeSanctuaryBonuses,
-  getCodexRecipeId,
-  getEffectiveUnitStats,
-  getOfudaDisplayName,
-  RANK_FUSIONS,
-  resolveCardFusion,
-} from '../engine/synergyEngine';
+  getHeroLevelUpCost,
+  HEROES,
+  POWER_ORDER,
+  POWERS,
+  rollGachaHero,
+} from '../data/heroesData';
+import { AfkSquadSimulation } from '../engine/afkCombatEngine';
+import { createEmptyLoot } from '../engine/combatEngine';
+import { canPlaceFootprint, computeSanctuaryBonuses } from '../engine/synergyEngine';
 import {
   BuildingId,
   CardFamily,
+  EquippedPower,
   ExpeditionState,
+  GachaPullResult,
   GameMode,
   GuideTab,
-  LaneIndex,
-  OfudaCard,
+  HeroId,
   PlacedBuilding,
-  RelicId,
+  PowerId,
   Resources,
   SanctuaryBonuses,
   SanctuaryState,
@@ -30,16 +30,17 @@ import {
 const STORAGE_KEY = 'sumi-no-shiro-save-v1';
 
 const INITIAL_SANCTUARY: SanctuaryState = {
-  version: 5,
+  version: 8,
   hasSeenV5Intro: true,
   gridSize: 6,
   buildings: [
     { instanceId: 'b_init_1', buildingId: 'bamboo_forest', row: 2, col: 2, level: 1, placedAt: Date.now() },
+    { instanceId: 'b_init_legends', buildingId: 'legends_pavilion', row: 2, col: 3, level: 1, placedAt: Date.now() },
   ],
   resources: {
-    pureInk: 65,
-    cedarWood: 55,
-    vermilionSeals: 3,
+    pureInk: 75,
+    cedarWood: 65,
+    vermilionSeals: 8,
     blankScrolls: 0,
   },
   scrollFragments: 0,
@@ -52,11 +53,17 @@ const INITIAL_SANCTUARY: SanctuaryState = {
     cavalry: 1,
   },
   highestActUnlocked: 1,
+  highestStageReached: 1,
+  ownedHeroes: {
+    kenta: { level: 1, shards: 0 },
+  },
+  activeSquad: ['kenta', null, null, null, null],
+  freeGachaAvailable: true,
   unlockedRelics: [],
   discoveredRecipes: [],
   scribeLevel: 1,
   scribeXp: 0,
-  tutorialStep: 0, // Step 0 = Lore Preamble
+  tutorialStep: 0,
   totalExpeditions: 0,
   totalEnemiesDefeated: 0,
 };
@@ -69,23 +76,25 @@ function loadSanctuary(): SanctuaryState {
     if (!parsed || typeof parsed.gridSize !== 'number' || !Array.isArray(parsed.buildings)) {
       return INITIAL_SANCTUARY;
     }
-    const isOldVersion = (parsed.version ?? 1) < 4;
-    let tut = parsed.tutorialStep ?? 0;
-    if (isOldVersion && tut === 0) {
-      tut = -1;
-    }
-    if (!parsed.hasSeenV5Intro) {
-      tut = 0; // Show centered V5 Welcome Modal on first V5 launch
-    }
+
+    const ownedHeroes =
+      parsed.ownedHeroes && Object.keys(parsed.ownedHeroes).length > 0
+        ? parsed.ownedHeroes
+        : { kenta: { level: 1, shards: 0 } };
+    const activeSquad: (HeroId | null)[] =
+      Array.isArray(parsed.activeSquad) && parsed.activeSquad.length === 5
+        ? parsed.activeSquad
+        : ['kenta', null, null, null, null];
+
     return {
-      version: 5,
+      version: 8,
       hasSeenV5Intro: true,
       gridSize: Math.max(6, Math.min(12, parsed.gridSize)),
       buildings: parsed.buildings.map((b) => ({ ...b, level: b.level ?? 1 })),
       resources: {
-        pureInk: parsed.resources?.pureInk ?? 65,
-        cedarWood: parsed.resources?.cedarWood ?? 55,
-        vermilionSeals: parsed.resources?.vermilionSeals ?? 3,
+        pureInk: parsed.resources?.pureInk ?? 75,
+        cedarWood: parsed.resources?.cedarWood ?? 65,
+        vermilionSeals: parsed.resources?.vermilionSeals ?? 8,
         blankScrolls: parsed.resources?.blankScrolls ?? 0,
       },
       scrollFragments: parsed.scrollFragments ?? 0,
@@ -99,11 +108,15 @@ function loadSanctuary(): SanctuaryState {
         ...(parsed.cardRanks ?? {}),
       },
       highestActUnlocked: parsed.highestActUnlocked ?? 1,
+      highestStageReached: Math.max(1, parsed.highestStageReached ?? 1),
+      ownedHeroes,
+      activeSquad,
+      freeGachaAvailable: parsed.freeGachaAvailable ?? true,
       unlockedRelics: parsed.unlockedRelics ?? [],
       discoveredRecipes: parsed.discoveredRecipes ?? [],
       scribeLevel: parsed.scribeLevel ?? 1,
       scribeXp: parsed.scribeXp ?? 0,
-      tutorialStep: tut,
+      tutorialStep: parsed.tutorialStep ?? 0,
       totalExpeditions: parsed.totalExpeditions ?? 0,
       totalEnemiesDefeated: parsed.totalEnemiesDefeated ?? 0,
     };
@@ -111,6 +124,127 @@ function loadSanctuary(): SanctuaryState {
     return INITIAL_SANCTUARY;
   }
 }
+
+let powerUidCounter = 1;
+function makePower(powerId: PowerId, rank: 1 | 2 | 3 | 4 = 1): EquippedPower {
+  return {
+    uid: `pwr_${Date.now()}_${powerUidCounter++}`,
+    powerId,
+    rank,
+  };
+}
+
+function rollPowerChoices(count = 3): PowerId[] {
+  return [...POWER_ORDER].sort(() => Math.random() - 0.5).slice(0, count);
+}
+
+function addOrMergePowerIntoSlots(
+  slots: (EquippedPower | null)[],
+  powerId: PowerId
+): { nextSlots: (EquippedPower | null)[]; mergedIdx: number; notice: string } {
+  const next = [...slots];
+
+  // Try to auto-merge with an existing Rank < 4 of same powerId first if full, or place in empty slot
+  const emptyIdx = next.findIndex((s) => s === null);
+  if (emptyIdx !== -1) {
+    next[emptyIdx] = makePower(powerId, 1);
+    return { nextSlots: next, mergedIdx: emptyIdx, notice: `Pouvoir : ${POWERS[powerId].name}` };
+  }
+
+  // If altar is full, try upgrading an existing matching power
+  const matchIdx = next.findIndex((s) => s && s.powerId === powerId && s.rank < 4);
+  if (matchIdx !== -1 && next[matchIdx]) {
+    const nextRank = Math.min(4, next[matchIdx]!.rank + 1) as 1 | 2 | 3 | 4;
+    next[matchIdx] = { ...next[matchIdx]!, rank: nextRank };
+    return {
+      nextSlots: next,
+      mergedIdx: matchIdx,
+      notice: `${POWERS[powerId].name} → Rang ${nextRank} !`,
+    };
+  }
+
+  // Otherwise replace lowest rank slot
+  let lowestIdx = 0;
+  for (let i = 1; i < next.length; i++) {
+    if ((next[i]?.rank ?? 0) < (next[lowestIdx]?.rank ?? 99)) {
+      lowestIdx = i;
+    }
+  }
+  next[lowestIdx] = makePower(powerId, 1);
+  return { nextSlots: next, mergedIdx: lowestIdx, notice: `Pouvoir : ${POWERS[powerId].name}` };
+}
+
+function mergeAllIdenticalPowers(slots: (EquippedPower | null)[]): {
+  nextSlots: (EquippedPower | null)[];
+  merges: number;
+  lastIdx: number;
+} {
+  const next = [...slots];
+  let merges = 0;
+  let lastIdx = -1;
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (let i = 0; i < next.length; i++) {
+      const a = next[i];
+      if (!a || a.rank >= 4) continue;
+      for (let j = i + 1; j < next.length; j++) {
+        const b = next[j];
+        if (b && b.powerId === a.powerId && b.rank === a.rank) {
+          next[i] = { ...a, rank: (a.rank + 1) as 1 | 2 | 3 | 4 };
+          next[j] = null;
+          merges += 1;
+          lastIdx = i;
+          changed = true;
+          break;
+        }
+      }
+      if (changed) break;
+    }
+  }
+  return { nextSlots: next, merges, lastIdx };
+}
+
+function createInitialExpedition(startStage = 1): ExpeditionState {
+  return {
+    active: false,
+    actId: 1,
+    stage: startStage,
+    waveIndex: 0,
+    speed: 1,
+    runLevel: 1,
+    runXp: 0,
+    runXpToNext: 45,
+    powerSlots: [makePower('lightning_blade', 1), null, null, null, null, null],
+    pendingPowerChoices: null,
+    autoChoiceEnabled: false,
+    stageClearBanner: null,
+    expeditionInk: 0,
+    maxExpeditionInk: 100,
+    drawCooldown: 0,
+    drawInterval: 3,
+    harmony: 0,
+    workSlots: [],
+    summonSlots: [],
+    hasteRemaining: 0,
+    overchargeRemaining: 0,
+    activeBlessings: [],
+    pendingBlessingChoices: null,
+    lootEarned: createEmptyLoot(),
+    status: 'fighting',
+  };
+}
+
+const LEVEL_UNLOCK_SUMMARIES: Record<number, string> = {
+  2: 'Chemins d’Encre, Bassin d’Eau, Four à Suie & Pavillon de Thé Zen débloqués !',
+  3: 'Limite Pierres/Bambous → 4 ! Pont Calligraphique, Cerisiers & Tour aux Lanternes !',
+  4: 'Atelier d’Estampes, Caserne des Lanciers & Armurerie de Laque Noire !',
+  5: 'Limite Pierres/Bambous → 5 ! Grille 8×8+, Papeterie & Autel de Glyphes !',
+  6: 'Observatoire Astral & Écurie des Coursiers d’Ombre !',
+  7: 'Limite Pierres/Bambous → 6 ! Fonderie de Cloches & Bibliothèque Interdite (2×2) !',
+  8: 'Jardin de Pierres Secs Karesansui (2×2) débloqué !',
+  9: 'Grand Château Tenshu (2×2) débloqué !',
+};
 
 interface GameContextValue {
   mode: GameMode;
@@ -120,15 +254,24 @@ interface GameContextValue {
   sanctuary: SanctuaryState;
   bonuses: SanctuaryBonuses;
   expedition: ExpeditionState;
-  combatRef: React.MutableRefObject<CombatSimulation | null>;
+  afkCombatRef: React.MutableRefObject<AfkSquadSimulation | null>;
   lastFusionNotice: { text: string; timestamp: number } | null;
   lastFusedSlot: { idx: number; timestamp: number } | null;
   levelUpNotice: { level: number; unlocks: string; timestamp: number } | null;
   guideTab: GuideTab | null;
   openGuide: (tab: GuideTab) => void;
   closeGuide: () => void;
+  // Heroes & Gacha modal
+  heroesModalOpen: boolean;
+  heroesModalTab: 'squad' | 'gacha';
+  openHeroesModal: (tab?: 'squad' | 'gacha') => void;
+  closeHeroesModal: () => void;
+  pullGacha: (count: 1 | 10) => GachaPullResult[];
+  levelUpHero: (heroId: HeroId) => boolean;
+  toggleSquadHero: (heroId: HeroId) => void;
   // Sanctuary actions
   canAfford: (cost: Partial<Resources>) => boolean;
+  getBuildingCount: (buildingId: BuildingId) => number;
   placeBuilding: (buildingId: BuildingId, row: number, col: number) => boolean;
   getBuildingUpgradeCost: (b: PlacedBuilding) => Partial<Resources>;
   upgradePlacedBuilding: (instanceId: string) => boolean;
@@ -144,94 +287,50 @@ interface GameContextValue {
   skipTutorial: () => void;
   restartTutorial: () => void;
   completeTutorialFinalStep: () => void;
-  // Expedition actions
-  startExpedition: (actId: number) => void;
+  // AFK Squad Campaign actions
+  startExpedition: (startStage?: number) => void;
   setExpeditionSpeed: (speed: 0 | 1 | 2) => void;
-  manualDrawCard: () => boolean;
-  interactWorkSlots: (fromIdx: number, toIdx: number) => 'fused' | 'moved' | 'swapped' | 'none';
-  fuseAllPairs: () => number;
-  activateSupportCard: (workIdx: number) => boolean;
+  selectPowerChoice: (powerId: PowerId) => void;
+  interactPowerSlots: (fromIdx: number, toIdx: number) => 'fused' | 'moved' | 'swapped' | 'none';
+  fuseAllPowers: () => number;
+  discardPowerSlot: (idx: number) => void;
+  toggleAutoChoice: () => void;
   triggerDragonStroke: () => boolean;
-  deployToSummonSlot: (workIdx: number, summonIdx: number) => boolean;
-  discardWorkSlot: (workIdx: number) => void;
-  clearSummonSlot: (summonIdx: number) => void;
-  selectBlessing: (blessingId: string) => void;
   retreatExpedition: () => void;
   finishExpeditionModal: () => void;
 }
 
 const GameContext = createContext<GameContextValue | null>(null);
 
-let cardUidCounter = 1;
-function makeCard(cardId: string): OfudaCard {
-  return {
-    uid: `ofuda_${Date.now()}_${cardUidCounter++}`,
-    cardId,
-    createdAt: Date.now(),
-  };
-}
-
-function createInitialExpedition(slotCount = 6): ExpeditionState {
-  return {
-    active: false,
-    actId: 1,
-    waveIndex: 0,
-    speed: 1,
-    expeditionInk: 38,
-    maxExpeditionInk: 110,
-    drawCooldown: 1.4,
-    drawInterval: 3.1,
-    harmony: 0,
-    workSlots: Array.from({ length: slotCount }, () => null),
-    summonSlots: [null, null, null],
-    hasteRemaining: 0,
-    overchargeRemaining: 0,
-    activeBlessings: [],
-    pendingBlessingChoices: null,
-    lootEarned: createEmptyLoot(),
-    status: 'fighting',
-  };
-}
-
-const LEVEL_UNLOCK_SUMMARIES: Record<number, string> = {
-  2: 'Chemins d’Encre, Bassin d’Eau, Four à Suie & Pavillon de Thé Zen débloqués !',
-  3: 'Glyphes, Jardin de Cerisiers, Pont Calligraphique, Tour aux Lanternes & Taiko !',
-  4: 'Atelier d’Estampes, Caserne des Lanciers, Armurerie, Moine & Shikigami !',
-  5: 'Acte IV (Pont des Soupirs), Papeterie, Autel de Glyphes, Grille 8×8+, Ninja & Colosse !',
-  6: 'Observatoire Astral, Écurie des Coursiers d’Ombre & Cavalier d’Encre !',
-  7: 'Acte V (Forges Souterraines), Fonderie de Cloches & Bibliothèque Interdite (2×2) !',
-  8: 'Jardin de Pierres Secs Karesansui (2×2) débloqué !',
-  9: 'Acte VI (Sanctuaire Céleste Inversé) & Grand Château Tenshu (2×2) !',
-};
-
 export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [mode, setMode] = useState<GameMode>('sanctuary');
   const [uiScale, setUiScale] = useState<100 | 115>(100);
   const [sanctuary, setSanctuary] = useState<SanctuaryState>(loadSanctuary);
-  const [expedition, setExpedition] = useState<ExpeditionState>(() => createInitialExpedition(6));
-  const [lastFusionNotice, setLastFusionNotice] = useState<{ text: string; timestamp: number } | null>(
-    null
-  );
+  const [expedition, setExpedition] = useState<ExpeditionState>(() => createInitialExpedition(1));
+  const [lastFusionNotice, setLastFusionNotice] = useState<{ text: string; timestamp: number } | null>(null);
   const [lastFusedSlot, setLastFusedSlot] = useState<{ idx: number; timestamp: number } | null>(null);
   const [guideTab, setGuideTab] = useState<GuideTab | null>(null);
+  const [heroesModalOpen, setHeroesModalOpen] = useState(false);
+  const [heroesModalTab, setHeroesModalTab] = useState<'squad' | 'gacha'>('squad');
   const [levelUpNotice, setLevelUpNotice] = useState<{
     level: number;
     unlocks: string;
     timestamp: number;
   } | null>(null);
 
-  const combatRef = useRef<CombatSimulation | null>(null);
+  const afkCombatRef = useRef<AfkSquadSimulation | null>(null);
   const sealFracRef = useRef(0);
   const xpFracRef = useRef(0);
   const bonuses = useMemo(() => computeSanctuaryBonuses(sanctuary.buildings), [sanctuary.buildings]);
 
-  const openGuide = useCallback((tab: GuideTab) => {
-    setGuideTab(tab);
-  }, []);
+  const openGuide = useCallback((tab: GuideTab) => setGuideTab(tab), []);
+  const closeGuide = useCallback(() => setGuideTab(null), []);
 
-  const closeGuide = useCallback(() => {
-    setGuideTab(null);
+  const openHeroesModal = useCallback((tab: 'squad' | 'gacha' = 'squad') => {
+    setHeroesModalTab(tab);
+    setHeroesModalOpen(true);
   }, []);
+  const closeHeroesModal = useCallback(() => setHeroesModalOpen(false), []);
 
   useEffect(() => {
     soundEngine.setBgmMode(mode);
@@ -279,7 +378,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
   }, []);
 
-  // Passive sanctuary production tick (including Scroll Fragments, Vermilion Seals & Zen Tea XP!)
+  // Passive sanctuary production tick
   useEffect(() => {
     const timer = window.setInterval(() => {
       let earnedSeals = 0;
@@ -320,9 +419,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         };
       });
 
-      if (earnedXp > 0) {
-        gainXp(earnedXp);
-      }
+      if (earnedXp > 0) gainXp(earnedXp);
     }, 250);
     return () => window.clearInterval(timer);
   }, [
@@ -333,14 +430,6 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     bonuses.xpPerSec,
     gainXp,
   ]);
-
-  const recordRecipe = useCallback((recipeId: string | null) => {
-    if (!recipeId) return;
-    setSanctuary((prev) => {
-      if (prev.discoveredRecipes.includes(recipeId)) return prev;
-      return { ...prev, discoveredRecipes: [...prev.discoveredRecipes, recipeId] };
-    });
-  }, []);
 
   const canAfford = useCallback(
     (cost: Partial<Resources>) => {
@@ -354,11 +443,18 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [sanctuary.resources]
   );
 
+  const getBuildingCount = useCallback(
+    (buildingId: BuildingId) => sanctuary.buildings.filter((b) => b.buildingId === buildingId).length,
+    [sanctuary.buildings]
+  );
+
   const placeBuilding = useCallback(
     (buildingId: BuildingId, row: number, col: number) => {
       const def = BUILDINGS[buildingId];
       if (!def) return false;
       if (def.unlockLevel > sanctuary.scribeLevel) return false;
+      const maxAllowed = getBuildingMaxCount(buildingId, sanctuary.scribeLevel);
+      if (getBuildingCount(buildingId) >= maxAllowed) return false;
       if (!canPlaceFootprint(sanctuary.buildings, sanctuary.gridSize, buildingId, row, col)) {
         return false;
       }
@@ -368,7 +464,6 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setSanctuary((prev) => {
         let nextTut = prev.tutorialStep;
         if (prev.tutorialStep === 1 && buildingId === 'suzuri') nextTut = 2;
-        else if (prev.tutorialStep === 2 && buildingId === 'calligraphy_dojo') nextTut = 3;
 
         return {
           ...prev,
@@ -395,7 +490,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       gainXp(15);
       return true;
     },
-    [sanctuary.buildings, sanctuary.gridSize, sanctuary.scribeLevel, canAfford, gainXp]
+    [sanctuary.buildings, sanctuary.gridSize, sanctuary.scribeLevel, getBuildingCount, canAfford, gainXp]
   );
 
   const getBuildingUpgradeCost = useCallback(
@@ -565,6 +660,105 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [sanctuary.buildings, sanctuary.cardRanks, getUpgradeCost, canAfford, gainXp]
   );
 
+  // === HEROES & GACHA ===
+  const pullGacha = useCallback(
+    (count: 1 | 10): GachaPullResult[] => {
+      const isFree = count === 1 && sanctuary.freeGachaAvailable;
+      const sealCost = isFree ? 0 : count === 1 ? 5 : 45;
+      if (sanctuary.resources.vermilionSeals < sealCost) return [];
+
+      const results: GachaPullResult[] = [];
+      const nextOwned = { ...sanctuary.ownedHeroes };
+      const nextSquad = [...sanctuary.activeSquad];
+
+      for (let i = 0; i < count; i++) {
+        const guaranteeRarePlus = count === 10 && i === count - 1;
+        const heroId = rollGachaHero(guaranteeRarePlus);
+        const alreadyOwned = Boolean(nextOwned[heroId]);
+        if (alreadyOwned) {
+          nextOwned[heroId] = {
+            level: nextOwned[heroId]!.level,
+            shards: nextOwned[heroId]!.shards + 10,
+          };
+          results.push({ heroId, isNew: false, shardsGained: 10, rarity: HEROES[heroId].rarity });
+        } else {
+          nextOwned[heroId] = { level: 1, shards: 0 };
+          const emptySlot = nextSquad.findIndex((s) => s === null);
+          if (emptySlot !== -1) {
+            nextSquad[emptySlot] = heroId;
+          }
+          results.push({ heroId, isNew: true, shardsGained: 0, rarity: HEROES[heroId].rarity });
+        }
+      }
+
+      soundEngine.playPentatonicFanfare();
+      setSanctuary((prev) => ({
+        ...prev,
+        freeGachaAvailable: isFree ? false : prev.freeGachaAvailable,
+        tutorialStep: prev.tutorialStep === 2 ? 3 : prev.tutorialStep,
+        resources: {
+          ...prev.resources,
+          vermilionSeals: prev.resources.vermilionSeals - sealCost,
+        },
+        ownedHeroes: nextOwned,
+        activeSquad: nextSquad,
+      }));
+      gainXp(count === 10 ? 40 : 10);
+      return results;
+    },
+    [sanctuary.freeGachaAvailable, sanctuary.resources.vermilionSeals, sanctuary.ownedHeroes, sanctuary.activeSquad, gainXp]
+  );
+
+  const levelUpHero = useCallback(
+    (heroId: HeroId) => {
+      const owned = sanctuary.ownedHeroes[heroId];
+      if (!owned || owned.level >= 100) return false;
+      const cost = getHeroLevelUpCost(heroId, owned.level);
+      if (!canAfford(cost)) return false;
+
+      soundEngine.playSuzuMerge(2);
+      setSanctuary((prev) => {
+        const cur = prev.ownedHeroes[heroId];
+        if (!cur) return prev;
+        return {
+          ...prev,
+          resources: {
+            ...prev.resources,
+            pureInk: prev.resources.pureInk - cost.pureInk,
+            cedarWood: prev.resources.cedarWood - cost.cedarWood,
+          },
+          ownedHeroes: {
+            ...prev.ownedHeroes,
+            [heroId]: { ...cur, level: Math.min(100, cur.level + 1) },
+          },
+        };
+      });
+      gainXp(8);
+      return true;
+    },
+    [sanctuary.ownedHeroes, canAfford, gainXp]
+  );
+
+  const toggleSquadHero = useCallback((heroId: HeroId) => {
+    setSanctuary((prev) => {
+      if (!prev.ownedHeroes[heroId]) return prev;
+      const next = [...prev.activeSquad];
+      const existingIdx = next.indexOf(heroId);
+      if (existingIdx !== -1) {
+        const activeCount = next.filter(Boolean).length;
+        if (activeCount <= 1) return prev; // Keep at least 1 hero in squad
+        next[existingIdx] = null;
+      } else {
+        const emptyIdx = next.findIndex((s) => s === null);
+        if (emptyIdx === -1) return prev;
+        next[emptyIdx] = heroId;
+      }
+      soundEngine.playBrushAndTaiko();
+      return { ...prev, activeSquad: next };
+    });
+  }, []);
+
+  // === TUTORIAL & RESET ===
   const advanceFromPreamble = useCallback(() => {
     setSanctuary((prev) => ({ ...prev, tutorialStep: 1 }));
   }, []);
@@ -585,7 +779,8 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       tutorialStep: -1,
       resources: {
         ...prev.resources,
-        pureInk: prev.resources.pureInk + 50,
+        pureInk: prev.resources.pureInk + 60,
+        vermilionSeals: prev.resources.vermilionSeals + 5,
       },
     }));
     gainXp(50);
@@ -594,91 +789,33 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const resetSave = useCallback(() => {
     localStorage.removeItem(STORAGE_KEY);
     setSanctuary(INITIAL_SANCTUARY);
-    setExpedition(createInitialExpedition(6));
-    combatRef.current = null;
+    setExpedition(createInitialExpedition(1));
+    afkCombatRef.current = null;
     setMode('sanctuary');
   }, []);
 
-  // === EXPEDITION LOGIC ===
-  const rollRandomCardId = useCallback(
-    (glyphBonus: number, level: number, cavalryUnlocked: boolean): string => {
-      const r = Math.random();
-      const canGlyph = level >= 3;
-      const glyphChance = canGlyph ? 0.25 + glyphBonus : 0;
-
-      if (r < glyphChance) {
-        const glyphs = [
-          'glyph_lightning',
-          'glyph_stone',
-          'glyph_wind',
-          'glyph_vermilion',
-          'glyph_mist',
-          ...(level >= 4 ? ['glyph_duplication', 'transmute_talisman'] : []),
-        ];
-        return glyphs[Math.floor(Math.random() * glyphs.length)];
-      }
-
-      const unlockedSupports = [
-        'calligraphy_slash',
-        'ink_barrier',
-        'ink_overcharge',
-        'bamboo_barricade',
-        'ink_storm_seal',
-        'haste_seal',
-      ].filter((id) => CARDS[id].unlockLevel <= level);
-
-      if (unlockedSupports.length > 0 && r < glyphChance + 0.17) {
-        return unlockedSupports[Math.floor(Math.random() * unlockedSupports.length)];
-      }
-
-      const unlockedUnits = [
-        'ashigaru',
-        'archer',
-        'taiko_drummer',
-        'monk',
-        'shikigami_summoner',
-        'ninja',
-        'komainu',
-        ...(cavalryUnlocked ? ['ink_cavalry'] : []),
-      ].filter((id) => CARDS[id].unlockLevel <= level);
-      return unlockedUnits[Math.floor(Math.random() * unlockedUnits.length)] ?? 'ashigaru';
-    },
-    []
-  );
-
+  // === INFINITE AFK SQUAD EXPEDITION ===
   const startExpedition = useCallback(
-    (actId: number) => {
-      const actDef = ACTS.find((a) => a.id === actId);
-      if (actDef && actDef.minLevel > sanctuary.scribeLevel) return;
+    (startStage = 1) => {
+      const squad = sanctuary.activeSquad.filter((id): id is HeroId => Boolean(id));
+      const finalSquad: HeroId[] = squad.length > 0 ? squad : ['kenta'];
+      const initialPowers: (EquippedPower | null)[] = [
+        makePower('lightning_blade', 1),
+        null,
+        null,
+        null,
+        null,
+        null,
+      ];
 
-      const hasInkwell = sanctuary.unlockedRelics.includes('obsidian_inkwell');
-      const hasWolfBrush = sanctuary.unlockedRelics.includes('wolf_brush');
-      const hasVoidCrown = sanctuary.unlockedRelics.includes('void_crown');
-      const hasStormFan = sanctuary.unlockedRelics.includes('storm_fan');
-      const slotCount = Math.min(8, 6 + (hasInkwell ? 1 : 0) + bonuses.extraMatSlots);
-      const drawInterval = hasWolfBrush ? 2.65 : 3.1;
-      const startInk = 42 + bonuses.expeditionInkStartBonus;
-      const startHarmony = Math.min(100, bonuses.startingHarmonyBonus + (hasVoidCrown ? 50 : 0));
-
-      const isTutStep3 = sanctuary.tutorialStep === 3;
-      const initialCards: (OfudaCard | null)[] = Array.from({ length: slotCount }, () => null);
-      if (isTutStep3) {
-        initialCards[0] = makeCard('ashigaru');
-        initialCards[1] = makeCard('ashigaru');
-        initialCards[2] = makeCard('calligraphy_slash');
-      } else {
-        initialCards[0] = makeCard('ashigaru');
-        initialCards[1] = makeCard('archer');
-        initialCards[2] = makeCard('calligraphy_slash');
-        initialCards[3] = makeCard(
-          rollRandomCardId(bonuses.glyphDrawChanceBonus, sanctuary.scribeLevel, bonuses.cavalryUnlocked)
-        );
-      }
-
-      const sim = new CombatSimulation(actId, 0, bonuses, sanctuary.cardRanks, []);
-      const starterUnit = makeCard('ashigaru');
-      sim.spawnPlayerUnit(starterUnit, 1);
-      combatRef.current = sim;
+      const sim = new AfkSquadSimulation(
+        Math.max(1, startStage),
+        finalSquad,
+        sanctuary.ownedHeroes,
+        bonuses,
+        initialPowers
+      );
+      afkCombatRef.current = sim;
 
       soundEngine.playBrushAndTaiko();
       setSanctuary((prev) => ({
@@ -687,50 +824,24 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         tutorialStep: prev.tutorialStep === 3 ? 4 : prev.tutorialStep,
       }));
       setExpedition({
+        ...createInitialExpedition(Math.max(1, startStage)),
         active: true,
-        actId,
-        waveIndex: 0,
-        speed: 1,
-        expeditionInk: startInk,
-        maxExpeditionInk: 110 + bonuses.expeditionInkStartBonus,
-        drawCooldown: 2.0,
-        drawInterval,
-        harmony: startHarmony,
-        workSlots: initialCards,
-        summonSlots: [
-          null,
-          {
-            card: starterUnit,
-            cooldownRemaining: 1.2,
-            cooldownTotal: hasStormFan ? 3.0 : 3.6,
-          },
-          null,
-        ],
-        hasteRemaining: 0,
-        overchargeRemaining: 0,
-        activeBlessings: [],
-        pendingBlessingChoices: null,
-        lootEarned: createEmptyLoot(),
-        status: 'fighting',
+        powerSlots: initialPowers,
+        harmony: bonuses.startingHarmonyBonus,
       });
       setMode('expedition');
     },
-    [
-      bonuses,
-      sanctuary.cardRanks,
-      sanctuary.unlockedRelics,
-      sanctuary.scribeLevel,
-      sanctuary.tutorialStep,
-      rollRandomCardId,
-    ]
+    [sanctuary.activeSquad, sanctuary.ownedHeroes, bonuses]
   );
 
+  // Sync powers & sanctuary bonuses into live AFK simulation
   useEffect(() => {
-    if (combatRef.current) {
-      combatRef.current.updateContext(bonuses, sanctuary.cardRanks, expedition.activeBlessings);
+    if (afkCombatRef.current) {
+      afkCombatRef.current.updateContext(sanctuary.ownedHeroes, bonuses, expedition.powerSlots);
     }
-  }, [bonuses, sanctuary.cardRanks, expedition.activeBlessings]);
+  }, [sanctuary.ownedHeroes, bonuses, expedition.powerSlots]);
 
+  // Main 60fps AFK simulation loop
   useEffect(() => {
     if (!expedition.active || mode !== 'expedition') return;
 
@@ -738,152 +849,148 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     let lastTime = performance.now();
     let uiSyncAccum = 0;
 
-    let inkAccum = 0;
-    let lootPureInk = 0;
-    let lootWood = 0;
-    let lootSeals = 0;
-    let enemiesKilledCount = 0;
-
-    const imperialSealMult = sanctuary.unlockedRelics.includes('imperial_seal') ? 1.25 : 1;
+    let accInk = 0;
+    let accWood = 0;
+    let accSeals = 0;
+    let accScrolls = 0;
+    let accRunXp = 0;
+    let accMasterXp = 0;
+    let accKills = 0;
+    let clearedStageInfo: { stage: number; isBoss: boolean } | null = null;
 
     const tick = (now: number) => {
       const rawDt = Math.min(0.05, (now - lastTime) / 1000);
       lastTime = now;
 
-      if (expedition.status === 'fighting' && expedition.speed > 0 && combatRef.current) {
-        const dt = rawDt * expedition.speed;
-        const sim = combatRef.current;
+      const isPausedForChoice =
+        expedition.status === 'blessing_choice' && !expedition.autoChoiceEnabled;
 
-        sim.step(dt, {
+      if (
+        expedition.status === 'fighting' &&
+        !isPausedForChoice &&
+        expedition.speed > 0 &&
+        afkCombatRef.current
+      ) {
+        const dt = rawDt * expedition.speed;
+        afkCombatRef.current.step(dt, {
           onEnemyKilled: (r) => {
-            inkAccum += r.ink;
-            lootPureInk += r.pureInk * imperialSealMult;
-            lootWood += r.wood * imperialSealMult;
-            lootSeals += Math.round(r.seals * imperialSealMult);
-            enemiesKilledCount += 1;
+            accInk += r.pureInk;
+            accWood += r.wood;
+            accSeals += r.seals;
+            accRunXp += r.runXp;
+            accMasterXp += r.masterXp;
+            accKills += 1;
           },
-          onWaveCleared: () => {
-            soundEngine.playPentatonicFanfare();
-            const act = ACTS.find((a) => a.id === expedition.actId) ?? ACTS[0];
-            const isLastWave = expedition.waveIndex >= act.waves.length - 1;
-            if (isLastWave) {
-              gainXp(150);
-              setExpedition((prev) => ({
-                ...prev,
-                status: 'act_victory',
-                lootEarned: {
-                  pureInk: Math.round((prev.lootEarned.pureInk + lootPureInk) * 10) / 10,
-                  cedarWood: Math.round((prev.lootEarned.cedarWood + lootWood) * 10) / 10,
-                  vermilionSeals: prev.lootEarned.vermilionSeals + lootSeals + act.clearRewardSeals,
-                  blankScrolls: prev.lootEarned.blankScrolls + act.clearRewardScrolls,
-                },
-              }));
-            } else {
-              gainXp(25);
-              const pool = [...BLESSINGS].sort(() => Math.random() - 0.5).slice(0, 3);
-              setExpedition((prev) => ({
-                ...prev,
-                status: 'blessing_choice',
-                pendingBlessingChoices: pool,
-              }));
-            }
+          onStageCleared: (info) => {
+            accSeals += info.bonusSeals;
+            accScrolls += info.bonusScrolls;
+            accMasterXp += info.masterXp;
+            clearedStageInfo = {
+              stage: info.stage,
+              isBoss: info.isMiniBoss || info.isLegendaryBoss,
+            };
           },
-          onGateDestroyed: () => {
+          onSquadDefeated: () => {
             soundEngine.playBossRoar();
             setExpedition((prev) => ({ ...prev, status: 'defeat' }));
           },
         });
 
         uiSyncAccum += dt;
-        if (uiSyncAccum >= 0.12) {
-          const stepDt = uiSyncAccum;
+        if (uiSyncAccum >= 0.14) {
           uiSyncAccum = 0;
+          const pInk = accInk;
+          const pWood = accWood;
+          const pSeals = accSeals;
+          const pScrolls = accScrolls;
+          const pRunXp = accRunXp;
+          const pMasterXp = accMasterXp;
+          const pKills = accKills;
+          const pClear = clearedStageInfo;
 
-          const pendingInk = inkAccum;
-          const pInk = lootPureInk;
-          const pWood = lootWood;
-          const pSeals = lootSeals;
-          const pKills = enemiesKilledCount;
-          inkAccum = 0;
-          lootPureInk = 0;
-          lootWood = 0;
-          lootSeals = 0;
-          enemiesKilledCount = 0;
+          accInk = 0;
+          accWood = 0;
+          accSeals = 0;
+          accScrolls = 0;
+          accRunXp = 0;
+          accMasterXp = 0;
+          accKills = 0;
+          clearedStageInfo = null;
 
-          if (pKills > 0) {
+          // Immediately credit Sanctuary resources & Stage Record so AFK farming is always safe!
+          if (pInk > 0 || pWood > 0 || pSeals > 0 || pScrolls > 0 || pKills > 0 || pClear) {
             setSanctuary((prev) => ({
               ...prev,
+              highestStageReached: pClear
+                ? Math.max(prev.highestStageReached, pClear.stage + 1)
+                : prev.highestStageReached,
               totalEnemiesDefeated: prev.totalEnemiesDefeated + pKills,
+              resources: {
+                pureInk: prev.resources.pureInk + pInk,
+                cedarWood: prev.resources.cedarWood + pWood,
+                vermilionSeals: prev.resources.vermilionSeals + pSeals,
+                blankScrolls: prev.resources.blankScrolls + pScrolls,
+              },
             }));
           }
+          if (pMasterXp > 0) gainXp(pMasterXp);
+
+          const liveStage = afkCombatRef.current?.getSnapshot().stage ?? expedition.stage;
 
           setExpedition((prev) => {
             if (prev.status !== 'fighting') return prev;
+            let nextRunXp = prev.runXp + pRunXp;
+            let nextRunLvl = prev.runLevel;
+            let nextRunToNext = prev.runXpToNext;
+            let nextPowerSlots = prev.powerSlots;
+            let nextPending = prev.pendingPowerChoices;
+            let nextStatus: ExpeditionState['status'] = prev.status;
+            let nextHarmony = Math.min(100, prev.harmony + pKills * 3 * bonuses.harmonyGainMult);
 
-            let inkRegen = 2.6 + bonuses.expeditionInkRegenBonus;
-            let drawSpeedMult = prev.overchargeRemaining > 0 ? 2 : 1;
-            let doubleSummonChance = 0;
+            if (nextRunXp >= nextRunToNext) {
+              nextRunXp -= nextRunToNext;
+              nextRunLvl += 1;
+              nextRunToNext = Math.round(nextRunToNext * 1.28 + 18);
+              const choices = rollPowerChoices(3);
 
-            for (const bId of prev.activeBlessings) {
-              const b = BLESSINGS.find((x) => x.id === bId);
-              if (!b) continue;
-              if (b.effectType === 'ink_regen') inkRegen += b.value;
-              if (b.effectType === 'draw_speed') drawSpeedMult += b.value;
-              if (b.effectType === 'double_summon') doubleSummonChance += b.value;
-            }
-
-            let nextInk = Math.min(
-              prev.maxExpeditionInk,
-              prev.expeditionInk + inkRegen * stepDt + pendingInk
-            );
-            let nextDrawCd = prev.drawCooldown - stepDt * drawSpeedMult;
-            const nextWorkSlots = [...prev.workSlots];
-
-            const emptyIdx = nextWorkSlots.findIndex((s) => s === null);
-            if (nextDrawCd <= 0 && emptyIdx !== -1 && nextInk >= 10) {
-              const newCardId = rollRandomCardId(
-                bonuses.glyphDrawChanceBonus,
-                sanctuary.scribeLevel,
-                bonuses.cavalryUnlocked
-              );
-              nextWorkSlots[emptyIdx] = makeCard(newCardId);
-              nextInk -= 10;
-              nextDrawCd = prev.drawInterval;
-            } else if (nextDrawCd < 0) {
-              nextDrawCd = 0;
-            }
-
-            const nextHaste = Math.max(0, prev.hasteRemaining - stepDt);
-            const nextOvercharge = Math.max(0, prev.overchargeRemaining - stepDt);
-            const summonDt = nextHaste > 0 ? stepDt * 2 : stepDt;
-
-            const nextSummonSlots = prev.summonSlots.map((slot, laneIdx) => {
-              if (!slot) return null;
-              let cd = slot.cooldownRemaining - summonDt;
-              const lane = (Math.min(2, Math.max(0, laneIdx)) as LaneIndex);
-              if (cd <= 0 && combatRef.current) {
-                combatRef.current.spawnPlayerUnit(slot.card, lane);
-                if (doubleSummonChance > 0 && Math.random() < doubleSummonChance) {
-                  combatRef.current.spawnPlayerUnit(slot.card, lane);
-                }
-                cd = slot.cooldownTotal;
+              if (prev.autoChoiceEnabled) {
+                // Pure AFK Auto-Choice: prefer matching existing power to merge, else first choice
+                const existingIds = new Set(
+                  nextPowerSlots.filter((s): s is EquippedPower => Boolean(s)).map((s) => s.powerId)
+                );
+                const pick = choices.find((c) => existingIds.has(c)) ?? choices[0];
+                const added = addOrMergePowerIntoSlots(nextPowerSlots, pick);
+                const merged = mergeAllIdenticalPowers(added.nextSlots);
+                nextPowerSlots = merged.nextSlots;
+                nextHarmony = Math.min(100, nextHarmony + 15);
+                setLastFusionNotice({
+                  text: `Auto : ${added.notice}`,
+                  timestamp: Date.now(),
+                });
+              } else {
+                nextPending = choices;
+                nextStatus = 'blessing_choice';
               }
-              return { ...slot, cooldownRemaining: cd };
-            });
+            }
 
             return {
               ...prev,
-              expeditionInk: nextInk,
-              drawCooldown: nextDrawCd,
-              hasteRemaining: nextHaste,
-              overchargeRemaining: nextOvercharge,
-              workSlots: nextWorkSlots,
-              summonSlots: nextSummonSlots,
+              stage: liveStage,
+              runLevel: nextRunLvl,
+              runXp: nextRunXp,
+              runXpToNext: nextRunToNext,
+              powerSlots: nextPowerSlots,
+              pendingPowerChoices: nextPending,
+              status: nextStatus,
+              harmony: nextHarmony,
+              stageClearBanner: pClear
+                ? { stage: pClear.stage, isBoss: pClear.isBoss, timestamp: Date.now() }
+                : prev.stageClearBanner,
               lootEarned: {
                 pureInk: Math.round((prev.lootEarned.pureInk + pInk) * 10) / 10,
                 cedarWood: Math.round((prev.lootEarned.cedarWood + pWood) * 10) / 10,
                 vermilionSeals: prev.lootEarned.vermilionSeals + pSeals,
-                blankScrolls: prev.lootEarned.blankScrolls,
+                blankScrolls: prev.lootEarned.blankScrolls + pScrolls,
               },
             };
           });
@@ -899,13 +1006,10 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     expedition.active,
     expedition.status,
     expedition.speed,
-    expedition.actId,
-    expedition.waveIndex,
+    expedition.autoChoiceEnabled,
+    expedition.stage,
     mode,
-    bonuses,
-    sanctuary.scribeLevel,
-    sanctuary.unlockedRelics,
-    rollRandomCardId,
+    bonuses.harmonyGainMult,
     gainXp,
   ]);
 
@@ -913,346 +1017,138 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setExpedition((prev) => ({ ...prev, speed }));
   }, []);
 
-  const manualDrawCard = useCallback(() => {
-    let drew = false;
+  const selectPowerChoice = useCallback((powerId: PowerId) => {
+    soundEngine.playSuzuMerge(2);
     setExpedition((prev) => {
-      const emptyIdx = prev.workSlots.findIndex((s) => s === null);
-      if (emptyIdx === -1 || prev.expeditionInk < 8) return prev;
-      const nextSlots = [...prev.workSlots];
-      nextSlots[emptyIdx] = makeCard(
-        rollRandomCardId(bonuses.glyphDrawChanceBonus, sanctuary.scribeLevel, bonuses.cavalryUnlocked)
-      );
-      drew = true;
-      soundEngine.playBrushAndTaiko();
+      const added = addOrMergePowerIntoSlots(prev.powerSlots, powerId);
+      setLastFusionNotice({ text: added.notice, timestamp: Date.now() });
+      setLastFusedSlot({ idx: added.mergedIdx, timestamp: Date.now() });
       return {
         ...prev,
-        expeditionInk: prev.expeditionInk - 8,
-        workSlots: nextSlots,
+        powerSlots: added.nextSlots,
+        pendingPowerChoices: null,
+        status: 'fighting',
+        harmony: Math.min(100, prev.harmony + 18),
       };
     });
-    return drew;
-  }, [bonuses.glyphDrawChanceBonus, bonuses.cavalryUnlocked, sanctuary.scribeLevel, rollRandomCardId]);
+  }, []);
 
-  const interactWorkSlots = useCallback(
+  const interactPowerSlots = useCallback(
     (fromIdx: number, toIdx: number): 'fused' | 'moved' | 'swapped' | 'none' => {
       if (fromIdx === toIdx) return 'none';
       let outcome: 'fused' | 'moved' | 'swapped' | 'none' = 'none';
-
       setExpedition((prev) => {
-        const src = prev.workSlots[fromIdx];
+        const src = prev.powerSlots[fromIdx];
         if (!src) return prev;
-        const dst = prev.workSlots[toIdx];
-        const nextSlots = [...prev.workSlots];
+        const dst = prev.powerSlots[toIdx];
+        const next = [...prev.powerSlots];
 
         if (!dst) {
-          nextSlots[toIdx] = src;
-          nextSlots[fromIdx] = null;
+          next[toIdx] = src;
+          next[fromIdx] = null;
           outcome = 'moved';
-          return { ...prev, workSlots: nextSlots };
+          return { ...prev, powerSlots: next };
         }
 
-        // Special Utility: Glyphe de Duplication
-        if (src.cardId === 'glyph_duplication' || dst.cardId === 'glyph_duplication') {
-          const targetCard = src.cardId === 'glyph_duplication' ? dst : src;
-          const dupIdx = src.cardId === 'glyph_duplication' ? fromIdx : toIdx;
-          nextSlots[dupIdx] = {
-            ...targetCard,
-            uid: `ofuda_${Date.now()}_${cardUidCounter++}`,
-          };
-          soundEngine.playSuzuMerge(2);
+        if (src.powerId === dst.powerId && src.rank === dst.rank && src.rank < 4) {
+          const nextRank = (src.rank + 1) as 1 | 2 | 3 | 4;
+          next[toIdx] = { ...dst, rank: nextRank };
+          next[fromIdx] = null;
+          outcome = 'fused';
+          soundEngine.playSuzuMerge(nextRank);
           setLastFusionNotice({
-            text: `Duplication : ${getOfudaDisplayName(targetCard)}`,
+            text: `${POWERS[dst.powerId].name} → Rang ${nextRank} !`,
             timestamp: Date.now(),
           });
-          outcome = 'fused';
-          return { ...prev, workSlots: nextSlots };
+          setLastFusedSlot({ idx: toIdx, timestamp: Date.now() });
+          gainXp(5);
+          return {
+            ...prev,
+            harmony: Math.min(100, prev.harmony + 25),
+            powerSlots: next,
+          };
         }
 
-        // Special Utility: Talisman de Transmutation
-        if (src.cardId === 'transmute_talisman' || dst.cardId === 'transmute_talisman') {
-          const targetCard = src.cardId === 'transmute_talisman' ? dst : src;
-          const targetDef = CARDS[targetCard.cardId];
-          if (targetDef && targetDef.kind === 'unit') {
-            const nextRank = Math.min(4, targetDef.rank + 1);
-            const candidates = Object.values(CARDS).filter(
-              (c) => c.kind === 'unit' && c.rank === nextRank
-            );
-            const pick = candidates[Math.floor(Math.random() * candidates.length)];
-            if (pick) {
-              nextSlots[toIdx] = makeCard(pick.id);
-              nextSlots[fromIdx] = null;
-              soundEngine.playSuzuMerge(nextRank);
-              setLastFusionNotice({
-                text: `Transmutation → ${pick.name}`,
-                timestamp: Date.now(),
-              });
-              outcome = 'fused';
-              return { ...prev, workSlots: nextSlots };
-            }
-          }
-        }
-
-        if (canCardsFuse(src, dst)) {
-          const fused = resolveCardFusion(src, dst);
-          if (fused) {
-            const recipeId = getCodexRecipeId(src, dst);
-            recordRecipe(recipeId);
-            nextSlots[toIdx] = fused;
-            nextSlots[fromIdx] = null;
-            outcome = 'fused';
-            const rank = CARDS[fused.cardId]?.rank ?? 2;
-            soundEngine.playSuzuMerge(rank);
-            setLastFusionNotice({
-              text: `Fusion : ${getOfudaDisplayName(fused)}`,
-              timestamp: Date.now(),
-            });
-            setLastFusedSlot({ idx: toIdx, timestamp: Date.now() });
-            gainXp(5);
-            setSanctuary((s) => (s.tutorialStep === 4 ? { ...s, tutorialStep: 5 } : s));
-            return {
-              ...prev,
-              harmony: Math.min(100, prev.harmony + Math.round(25 * bonuses.harmonyGainMult)),
-              workSlots: nextSlots,
-            };
-          }
-        }
-
-        nextSlots[toIdx] = src;
-        nextSlots[fromIdx] = dst;
+        next[toIdx] = src;
+        next[fromIdx] = dst;
         outcome = 'swapped';
-        return { ...prev, workSlots: nextSlots };
+        return { ...prev, powerSlots: next };
       });
-
       return outcome;
     },
-    [gainXp, recordRecipe, bonuses.harmonyGainMult]
+    [gainXp]
   );
 
-  const fuseAllPairs = useCallback(() => {
-    let totalFusions = 0;
-    let lastMergedIdx = -1;
+  const fuseAllPowers = useCallback(() => {
+    let total = 0;
     setExpedition((prev) => {
-      const slots = [...prev.workSlots];
-      let mergedAny = true;
-      while (mergedAny) {
-        mergedAny = false;
-        for (let i = 0; i < slots.length; i++) {
-          const a = slots[i];
-          if (!a || !RANK_FUSIONS[a.cardId]) continue;
-          for (let j = i + 1; j < slots.length; j++) {
-            const b = slots[j];
-            if (!b) continue;
-            if (a.cardId === b.cardId) {
-              const fused = resolveCardFusion(a, b);
-              if (fused) {
-                recordRecipe(getCodexRecipeId(a, b));
-                slots[i] = fused;
-                slots[j] = null;
-                lastMergedIdx = i;
-                totalFusions += 1;
-                mergedAny = true;
-                break;
-              }
-            }
-          }
-          if (mergedAny) break;
-        }
-      }
-      if (totalFusions > 0) {
+      const { nextSlots, merges, lastIdx } = mergeAllIdenticalPowers(prev.powerSlots);
+      total = merges;
+      if (merges > 0) {
         soundEngine.playSuzuMerge(3);
         setLastFusionNotice({
-          text: `${totalFusions} Fusion${totalFusions > 1 ? 's' : ''} !`,
+          text: `${merges} Fusion${merges > 1 ? 's' : ''} de Pouvoir !`,
           timestamp: Date.now(),
         });
-        if (lastMergedIdx >= 0) {
-          setLastFusedSlot({ idx: lastMergedIdx, timestamp: Date.now() });
-        }
-        gainXp(5 * totalFusions);
-        setSanctuary((s) => (s.tutorialStep === 4 ? { ...s, tutorialStep: 5 } : s));
+        if (lastIdx >= 0) setLastFusedSlot({ idx: lastIdx, timestamp: Date.now() });
+        gainXp(5 * merges);
         return {
           ...prev,
-          harmony: Math.min(
-            100,
-            prev.harmony + Math.round(totalFusions * 25 * bonuses.harmonyGainMult)
-          ),
-          workSlots: slots,
+          powerSlots: nextSlots,
+          harmony: Math.min(100, prev.harmony + merges * 20),
         };
       }
       return prev;
     });
-    return totalFusions;
-  }, [gainXp, recordRecipe, bonuses.harmonyGainMult]);
+    return total;
+  }, [gainXp]);
+
+  const discardPowerSlot = useCallback((idx: number) => {
+    setExpedition((prev) => {
+      if (!prev.powerSlots[idx]) return prev;
+      const next = [...prev.powerSlots];
+      next[idx] = null;
+      return { ...prev, powerSlots: next };
+    });
+  }, []);
+
+  const toggleAutoChoice = useCallback(() => {
+    setExpedition((prev) => {
+      const nextAuto = !prev.autoChoiceEnabled;
+      // If toggling ON while a modal choice is pending, auto-pick immediately!
+      if (nextAuto && prev.pendingPowerChoices && prev.pendingPowerChoices.length > 0) {
+        const added = addOrMergePowerIntoSlots(prev.powerSlots, prev.pendingPowerChoices[0]);
+        const merged = mergeAllIdenticalPowers(added.nextSlots);
+        return {
+          ...prev,
+          autoChoiceEnabled: true,
+          powerSlots: merged.nextSlots,
+          pendingPowerChoices: null,
+          status: 'fighting',
+        };
+      }
+      return { ...prev, autoChoiceEnabled: nextAuto };
+    });
+  }, []);
 
   const triggerDragonStroke = useCallback(() => {
-    if (expedition.harmony < 100 || !combatRef.current) return false;
-    combatRef.current.triggerDragonStroke();
+    if (expedition.harmony < 100 || !afkCombatRef.current) return false;
+    afkCombatRef.current.triggerDragonStroke();
     setExpedition((prev) => ({ ...prev, harmony: 0 }));
     return true;
   }, [expedition.harmony]);
 
-  const activateSupportCard = useCallback((workIdx: number) => {
-    let activated = false;
-    setExpedition((prev) => {
-      const card = prev.workSlots[workIdx];
-      if (!card) return prev;
-      const def = CARDS[card.cardId];
-      if (!def || def.kind !== 'support') return prev;
-
-      const nextWork = [...prev.workSlots];
-      nextWork[workIdx] = null;
-      activated = true;
-
-      if (def.supportEffect === 'barricade' && combatRef.current) {
-        combatRef.current.spawnBarricade();
-        return { ...prev, workSlots: nextWork };
-      }
-      if (def.supportEffect === 'calligraphy_slash' && combatRef.current) {
-        combatRef.current.triggerCalligraphySlash(def.damage ?? 125);
-        return { ...prev, workSlots: nextWork };
-      }
-      if (def.supportEffect === 'ink_barrier' && combatRef.current) {
-        combatRef.current.applyGateBarrier();
-        return { ...prev, workSlots: nextWork };
-      }
-      if (def.supportEffect === 'ink_storm_seal' && combatRef.current) {
-        combatRef.current.triggerInkStorm(def.damage ?? 90);
-        return { ...prev, workSlots: nextWork };
-      }
-      if (def.supportEffect === 'ink_overcharge') {
-        soundEngine.playSuzuMerge(2);
-        return { ...prev, workSlots: nextWork, overchargeRemaining: 8 };
-      }
-      if (def.supportEffect === 'haste_seal') {
-        soundEngine.playSuzuMerge(2);
-        return { ...prev, workSlots: nextWork, hasteRemaining: 10 };
-      }
-      return prev;
-    });
-    return activated;
-  }, []);
-
-  const deployToSummonSlot = useCallback(
-    (workIdx: number, summonIdx: number) => {
-      let deployed = false;
-      setExpedition((prev) => {
-        const card = prev.workSlots[workIdx];
-        if (!card) return prev;
-        const def = CARDS[card.cardId];
-        if (!def || def.kind !== 'unit') return prev;
-
-        const stats = getEffectiveUnitStats(card, bonuses, sanctuary.cardRanks, prev.activeBlessings);
-        const hasStormFan = sanctuary.unlockedRelics.includes('storm_fan');
-        const effectiveInterval = hasStormFan
-          ? Math.max(1.2, Number((stats.summonInterval / 1.2).toFixed(2)))
-          : stats.summonInterval;
-        const nextWork = [...prev.workSlots];
-        const nextSummon = [...prev.summonSlots];
-
-        const existingSummon = nextSummon[summonIdx];
-        nextWork[workIdx] = existingSummon ? existingSummon.card : null;
-        nextSummon[summonIdx] = {
-          card,
-          cooldownRemaining: 0.35,
-          cooldownTotal: effectiveInterval,
-        };
-        deployed = true;
-        soundEngine.playBrushAndTaiko();
-        setSanctuary((s) => (s.tutorialStep === 5 ? { ...s, tutorialStep: 6 } : s));
-        return { ...prev, workSlots: nextWork, summonSlots: nextSummon };
-      });
-      return deployed;
-    },
-    [bonuses, sanctuary.cardRanks, sanctuary.unlockedRelics]
-  );
-
-  const discardWorkSlot = useCallback((workIdx: number) => {
-    setExpedition((prev) => {
-      const card = prev.workSlots[workIdx];
-      if (!card) return prev;
-      const nextWork = [...prev.workSlots];
-      nextWork[workIdx] = null;
-      return {
-        ...prev,
-        expeditionInk: Math.min(prev.maxExpeditionInk, prev.expeditionInk + 5),
-        workSlots: nextWork,
-      };
-    });
-  }, []);
-
-  const clearSummonSlot = useCallback((summonIdx: number) => {
-    setExpedition((prev) => {
-      const slot = prev.summonSlots[summonIdx];
-      if (!slot) return prev;
-      const emptyWork = prev.workSlots.findIndex((s) => s === null);
-      if (emptyWork === -1) return prev;
-      const nextWork = [...prev.workSlots];
-      nextWork[emptyWork] = slot.card;
-      const nextSummon = [...prev.summonSlots];
-      nextSummon[summonIdx] = null;
-      return { ...prev, workSlots: nextWork, summonSlots: nextSummon };
-    });
-  }, []);
-
-  const selectBlessing = useCallback((blessingId: string) => {
-    const blessing = BLESSINGS.find((b) => b.id === blessingId);
-    if (blessing?.effectType === 'gate_heal' && combatRef.current) {
-      combatRef.current.healGate(blessing.value);
-    }
-    soundEngine.playSuzuMerge(3);
-
-    setExpedition((prev) => {
-      const nextWave = prev.waveIndex + 1;
-      if (combatRef.current) {
-        combatRef.current.loadWave(prev.actId, nextWave);
-      }
-      return {
-        ...prev,
-        waveIndex: nextWave,
-        activeBlessings: [...prev.activeBlessings, blessingId],
-        pendingBlessingChoices: null,
-        status: 'fighting',
-      };
-    });
-  }, []);
-
-  const bankLootAndReturn = useCallback(
-    (loot: Resources, unlockedNextAct?: number, relicUnlocked?: RelicId) => {
-      setSanctuary((prev) => ({
-        ...prev,
-        highestActUnlocked: unlockedNextAct
-          ? Math.max(prev.highestActUnlocked, unlockedNextAct)
-          : prev.highestActUnlocked,
-        unlockedRelics:
-          relicUnlocked && !prev.unlockedRelics.includes(relicUnlocked)
-            ? [...prev.unlockedRelics, relicUnlocked]
-            : prev.unlockedRelics,
-        resources: {
-          pureInk: Math.round((prev.resources.pureInk + loot.pureInk) * 10) / 10,
-          cedarWood: Math.round((prev.resources.cedarWood + loot.cedarWood) * 10) / 10,
-          vermilionSeals: prev.resources.vermilionSeals + loot.vermilionSeals,
-          blankScrolls: prev.resources.blankScrolls + loot.blankScrolls,
-        },
-      }));
-      combatRef.current = null;
-      setExpedition(createInitialExpedition(6));
-      setMode('sanctuary');
-    },
-    []
-  );
-
   const retreatExpedition = useCallback(() => {
-    bankLootAndReturn(expedition.lootEarned);
-  }, [expedition.lootEarned, bankLootAndReturn]);
+    afkCombatRef.current = null;
+    setExpedition(createInitialExpedition(1));
+    setMode('sanctuary');
+  }, []);
 
   const finishExpeditionModal = useCallback(() => {
-    const act = ACTS.find((a) => a.id === expedition.actId);
-    const nextAct =
-      expedition.status === 'act_victory'
-        ? Math.min(ACTS.length, expedition.actId + 1)
-        : undefined;
-    const relic = expedition.status === 'act_victory' ? act?.relicReward : undefined;
-    bankLootAndReturn(expedition.lootEarned, nextAct, relic);
-  }, [expedition.status, expedition.actId, expedition.lootEarned, bankLootAndReturn]);
+    afkCombatRef.current = null;
+    setExpedition(createInitialExpedition(1));
+    setMode('sanctuary');
+  }, []);
 
   return (
     <GameContext.Provider
@@ -1264,14 +1160,22 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         sanctuary,
         bonuses,
         expedition,
-        combatRef,
+        afkCombatRef,
         lastFusionNotice,
         lastFusedSlot,
         levelUpNotice,
         guideTab,
         openGuide,
         closeGuide,
+        heroesModalOpen,
+        heroesModalTab,
+        openHeroesModal,
+        closeHeroesModal,
+        pullGacha,
+        levelUpHero,
+        toggleSquadHero,
         canAfford,
+        getBuildingCount,
         placeBuilding,
         getBuildingUpgradeCost,
         upgradePlacedBuilding,
@@ -1288,15 +1192,12 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         completeTutorialFinalStep,
         startExpedition,
         setExpeditionSpeed,
-        manualDrawCard,
-        interactWorkSlots,
-        fuseAllPairs,
-        activateSupportCard,
+        selectPowerChoice,
+        interactPowerSlots,
+        fuseAllPowers,
+        discardPowerSlot,
+        toggleAutoChoice,
         triggerDragonStroke,
-        deployToSummonSlot,
-        discardWorkSlot,
-        clearSummonSlot,
-        selectBlessing,
         retreatExpedition,
         finishExpeditionModal,
       }}

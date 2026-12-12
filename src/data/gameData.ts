@@ -408,12 +408,37 @@ export const BUILDINGS: Record<BuildingId, BuildingDefinition> = {
     category: 'infrastructure',
     footprint: 2,
     unlockLevel: 8,
+    maxCount: 1,
     description: 'Merveille 2×2. Aura de sérénité (rayon 3) : double la génération d’XP et +30% à toutes les productions.',
     synergyHint: 'Rayonne sur 3 cases autour de son emprise 2×2.',
     cost: { pureInk: 240, cedarWood: 220, vermilionSeals: 14 },
     baseProduction: { pureInk: 4.5, cedarWood: 3.5 },
   },
+  legends_pavilion: {
+    id: 'legends_pavilion',
+    name: 'Pavillon des Légendes',
+    japaneseName: '英傑殿',
+    kanji: '傑',
+    category: 'military',
+    footprint: 1,
+    unlockLevel: 1,
+    maxCount: 1,
+    description: 'Quartier général de votre Escouade de 5 Héros. Permet d’invoquer des figures historiques et d’améliorer vos champions.',
+    synergyHint: '+15% ATQ aux héros si relié à un Dojo ou une Armurerie. Cliquez pour ouvrir la Caserne.',
+    cost: { pureInk: 15, cedarWood: 15 },
+  },
 };
+
+export function getBuildingMaxCount(buildingId: BuildingId, scribeLevel: number): number {
+  const def = BUILDINGS[buildingId];
+  if (!def) return 2;
+  if (buildingId === 'ink_path' || buildingId === 'calligraphic_bridge') return 99;
+  if (buildingId === 'suzuri' || buildingId === 'bamboo_forest') {
+    return Math.min(6, 3 + Math.floor(Math.max(0, scribeLevel - 1) / 2));
+  }
+  if (def.footprint === 2 || buildingId === 'legends_pavilion') return 1;
+  return def.maxCount ?? 2;
+}
 
 export const BUILDING_ORDER: BuildingId[] = [
   'suzuri',
@@ -423,6 +448,7 @@ export const BUILDING_ORDER: BuildingId[] = [
   'monastery_bell',
   'mulberry_paper_mill',
   'bronze_bell_foundry',
+  'legends_pavilion',
   'calligraphy_dojo',
   'archery_pavilion',
   'lantern_watchtower',

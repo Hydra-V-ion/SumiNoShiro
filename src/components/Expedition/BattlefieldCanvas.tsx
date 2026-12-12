@@ -1,288 +1,25 @@
 import React, { useEffect, useRef } from 'react';
 import { useGame } from '../../context/GameContext';
-import { ACTS } from '../../data/gameData';
-import {
-  BATTLEFIELD_HEIGHT,
-  BATTLEFIELD_WIDTH,
-  GATE_X,
-  LANE_Y,
-  PORTAL_X,
-} from '../../engine/combatEngine';
+import { BATTLEFIELD_HEIGHT, BATTLEFIELD_WIDTH } from '../../engine/afkCombatEngine';
+import { drawIllustratedCharacter } from '../../engine/heroRenderer';
 import { drawCalligraphicDragonSweep } from '../../engine/inkEffects';
 import {
   drawDryBrushVermilionSun,
-  drawInkWashDab,
   drawOrganicPineTree,
   drawOrganicSakuraTree,
-  drawOrganicTorii,
   drawSumiFujiPeak,
   drawSweepingSakuraBranch,
   drawTaperedBrushStroke,
   fillWashiBackground,
   sumiAssets,
 } from '../../engine/sumiRenderer';
-import { BattlefieldUnit } from '../../types/game';
-
-const LANE_KANJI = ['上 · HAUTE', '中 · CENTRALE', '下 · BASSE'];
-
-function drawExpressiveFighter(
-  ctx: CanvasRenderingContext2D,
-  u: BattlefieldUnit,
-  ux: number,
-  uy: number,
-  unitScale: number,
-  t: number
-) {
-  ctx.save();
-  ctx.translate(ux, uy);
-  ctx.scale(unitScale, unitScale);
-
-  const isPlayer = u.side === 'player';
-  const height = u.isBoss ? 72 : u.radius >= 20 ? 58 : 48;
-  const halfH = height / 2;
-  const mainColor = u.hitFlash > 0 ? '#57534E' : isPlayer ? '#161616' : '#C81D25';
-  const accentColor =
-    u.glyphElement === 'vermilion'
-      ? '#C81D25'
-      : u.glyphElement
-      ? '#B47B2B'
-      : isPlayer
-      ? '#EAE2D3'
-      : '#161616';
-
-  const bob = u.role === 'barricade' ? 0 : Math.sin(t * 7 + u.x * 0.05) * 2.2;
-  const lunge = u.attackAnim > 0 ? (isPlayer ? 9 : -9) * u.attackAnim : 0;
-  const cx = lunge;
-  const cy = -8 + bob;
-
-  // Diffuse ground ink shadow
-  drawInkWashDab(
-    ctx,
-    0,
-    halfH * 0.62,
-    height * 0.42,
-    8,
-    'rgba(22, 22, 22, 0.24)',
-    'rgba(22, 22, 22, 0.08)'
-  );
-
-  if (u.role === 'barricade') {
-    for (let dx = -14; dx <= 14; dx += 7) {
-      drawTaperedBrushStroke(ctx, cx + dx, cy + 20, cx + dx + 1, cy, cx + dx, cy - 22, 4.5, 3, '#161616');
-    }
-    drawTaperedBrushStroke(ctx, cx - 20, cy - 6, cx, cy - 7, cx + 20, cy - 6, 3.5, 3.5, '#B47B2B');
-    drawTaperedBrushStroke(ctx, cx - 20, cy + 8, cx, cy + 7, cx + 20, cy + 8, 3.5, 3.5, '#B47B2B');
-    ctx.restore();
-    return;
-  }
-
-  if (u.role === 'dragon') {
-    ctx.strokeStyle = '#161616';
-    ctx.lineWidth = 10;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(cx - 32, cy + 8 + Math.sin(t * 7) * 6);
-    ctx.bezierCurveTo(cx - 12, cy - 22, cx + 10, cy + 20, cx + 30, cy - 8);
-    ctx.stroke();
-
-    ctx.strokeStyle = '#C81D25';
-    ctx.lineWidth = 3.5;
-    ctx.beginPath();
-    ctx.moveTo(cx - 28, cy + 8 + Math.sin(t * 7) * 6);
-    ctx.bezierCurveTo(cx - 10, cy - 18, cx + 8, cy + 16, cx + 28, cy - 8);
-    ctx.stroke();
-
-    ctx.fillStyle = '#B47B2B';
-    ctx.beginPath();
-    ctx.arc(cx + 30, cy - 8, 5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-    return;
-  }
-
-  // Boss Vermilion Ink Aura
-  if (u.isBoss) {
-    drawInkWashDab(
-      ctx,
-      cx,
-      cy,
-      halfH + 16 + Math.sin(t * 5) * 4,
-      halfH + 12,
-      'rgba(200, 29, 37, 0.34)',
-      'rgba(200, 29, 37, 0.12)'
-    );
-  }
-
-  // Slowed ink mist visual
-  if (u.slowTimer && u.slowTimer > 0) {
-    drawInkWashDab(ctx, cx, cy + 8, 22, 12, 'rgba(22, 22, 22, 0.32)', 'rgba(22, 22, 22, 0.1)');
-  }
-
-  // Glyph Ring
-  if (u.glyphElement) {
-    ctx.strokeStyle = accentColor;
-    ctx.lineWidth = 2.4;
-    ctx.beginPath();
-    ctx.ellipse(cx, cy + halfH * 0.55, height * 0.44, 8, 0, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-
-  // Flowing Cape / Haori
-  const flutter = Math.sin(t * 9 + u.x * 0.1) * 5;
-  ctx.fillStyle = isPlayer ? 'rgba(22, 22, 22, 0.86)' : 'rgba(138, 17, 23, 0.86)';
-  ctx.beginPath();
-  ctx.moveTo(cx, cy - halfH * 0.25);
-  ctx.quadraticCurveTo(
-    cx + (isPlayer ? -22 : 22),
-    cy + flutter * 0.5,
-    cx + (isPlayer ? -30 : 30),
-    cy + halfH * 0.52 + flutter
-  );
-  ctx.lineTo(cx + (isPlayer ? -7 : 7), cy + halfH * 0.58);
-  ctx.closePath();
-  ctx.fill();
-
-  // Legs
-  const stride = Math.sin(t * 10 + u.x * 0.08) * 5.5;
-  ctx.strokeStyle = mainColor;
-  ctx.lineWidth = u.isBoss ? 6.5 : 4.2;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(cx - 4, cy + halfH * 0.2);
-  ctx.lineTo(cx - 6 - stride, cy + halfH * 0.62);
-  ctx.moveTo(cx + 4, cy + halfH * 0.2);
-  ctx.lineTo(cx + 6 + stride, cy + halfH * 0.62);
-  ctx.stroke();
-
-  // Torso
-  ctx.fillStyle = mainColor;
-  ctx.beginPath();
-  ctx.moveTo(cx - height * 0.23, cy + halfH * 0.28);
-  ctx.lineTo(cx - height * 0.17, cy - halfH * 0.32);
-  ctx.lineTo(cx + height * 0.17, cy - halfH * 0.32);
-  ctx.lineTo(cx + height * 0.23, cy + halfH * 0.28);
-  ctx.closePath();
-  ctx.fill();
-
-  // Head
-  ctx.beginPath();
-  ctx.arc(cx, cy - halfH * 0.52, height * 0.18, 0, Math.PI * 2);
-  ctx.fill();
-
-  if (isPlayer) {
-    // Kasa / Kabuto Helmet
-    ctx.fillStyle = '#161616';
-    ctx.beginPath();
-    ctx.moveTo(cx - height * 0.3, cy - halfH * 0.58);
-    ctx.quadraticCurveTo(cx, cy - halfH * 0.98, cx + height * 0.3, cy - halfH * 0.58);
-    ctx.closePath();
-    ctx.fill();
-
-    if (u.role === 'ranged') {
-      ctx.strokeStyle = accentColor === '#EAE2D3' ? '#161616' : accentColor;
-      ctx.lineWidth = 2.8;
-      ctx.beginPath();
-      ctx.arc(cx + 13, cy - 3, 17, -Math.PI * 0.42, Math.PI * 0.42);
-      ctx.stroke();
-    } else if (u.role === 'assassin') {
-      drawTaperedBrushStroke(
-        ctx,
-        cx - 4,
-        cy - halfH * 0.36,
-        cx - 22,
-        cy - halfH * 0.48 + flutter,
-        cx - 34,
-        cy - halfH * 0.18 + flutter,
-        4.5,
-        1.0,
-        '#C81D25'
-      );
-    } else if (u.role === 'healer' || u.role === 'buffer') {
-      ctx.strokeStyle = '#B47B2B';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(cx + 15, cy + halfH * 0.6);
-      ctx.lineTo(cx + 15, cy - halfH * 0.7);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(cx + 15, cy - halfH * 0.78, 5.5, 0, Math.PI * 2);
-      ctx.stroke();
-    } else {
-      // Tapered Katana / Yari Spear
-      drawTaperedBrushStroke(
-        ctx,
-        cx + 5,
-        cy + 4,
-        cx + height * 0.36,
-        cy - halfH * 0.3,
-        cx + height * 0.72,
-        cy - halfH * 0.7,
-        4.2,
-        1.0,
-        '#161616'
-      );
-    }
-  } else {
-    // Tapered Curved Oni Horns
-    drawTaperedBrushStroke(
-      ctx,
-      cx - 5,
-      cy - halfH * 0.64,
-      cx - 11,
-      cy - halfH * 0.9,
-      cx - 14,
-      cy - halfH * 1.18,
-      5,
-      0.8,
-      '#161616'
-    );
-    drawTaperedBrushStroke(
-      ctx,
-      cx + 5,
-      cy - halfH * 0.64,
-      cx + 11,
-      cy - halfH * 0.9,
-      cx + 14,
-      cy - halfH * 1.18,
-      5,
-      0.8,
-      '#161616'
-    );
-
-    ctx.fillStyle = '#FAF8F5';
-    ctx.fillRect(cx - 6, cy - halfH * 0.56, 3.5, 2.5);
-    ctx.fillRect(cx + 2, cy - halfH * 0.56, 3.5, 2.5);
-  }
-
-  // Kanji emblem
-  ctx.fillStyle = '#FAF8F5';
-  ctx.font = `bold ${u.isBoss ? 15 : 11}px "Cinzel", serif`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(u.kanji, cx, cy);
-
-  // Unit HP bar
-  const hpPct = Math.max(0, u.hp / u.maxHp);
-  const barW = u.isBoss ? 64 : 34;
-  const barH = u.isBoss ? 6.5 : 4.5;
-  ctx.fillStyle = '#EAE2D3';
-  ctx.fillRect(cx - barW / 2, cy - halfH - 15, barW, barH);
-  ctx.fillStyle = isPlayer ? '#161616' : '#C81D25';
-  ctx.fillRect(cx - barW / 2, cy - halfH - 15, barW * hpPct, barH);
-  ctx.strokeStyle = '#1A1917';
-  ctx.lineWidth = 1.1;
-  ctx.strokeRect(cx - barW / 2, cy - halfH - 15, barW, barH);
-
-  ctx.restore();
-}
 
 export const BattlefieldCanvas: React.FC = () => {
-  const { combatRef, expedition } = useGame();
+  const { afkCombatRef, expedition } = useGame();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const sizeRef = useRef({ w: 960, h: 340, dpr: 1 });
+  const sizeRef = useRef({ w: 960, h: 320, dpr: 1 });
 
-  // ResizeObserver for distortion-free crisp canvas at any viewport / tab switch
   useEffect(() => {
     const container = containerRef.current;
     const canvas = canvasRef.current;
@@ -290,7 +27,7 @@ export const BattlefieldCanvas: React.FC = () => {
 
     const syncMetrics = () => {
       const w = Math.max(200, container.clientWidth);
-      const h = Math.max(150, container.clientHeight);
+      const h = Math.max(140, container.clientHeight);
       const dpr = Math.min(2, window.devicePixelRatio || 1);
       sizeRef.current = { w, h, dpr };
       canvas.width = Math.round(w * dpr);
@@ -316,24 +53,32 @@ export const BattlefieldCanvas: React.FC = () => {
     let rafId = 0;
 
     const render = () => {
-      const sim = combatRef.current;
+      const sim = afkCombatRef.current;
       const { w, h, dpr } = sizeRef.current;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
       const scaleX = w / BATTLEFIELD_WIDTH;
       const scaleY = h / BATTLEFIELD_HEIGHT;
-      const unitScale = Math.max(0.78, Math.min(1.22, Math.min(scaleX, scaleY) * 0.98));
+      const unitScale = Math.max(0.75, Math.min(1.2, Math.min(scaleX, scaleY) * 1.04));
       const t = performance.now() / 1000;
 
-      // 1. Offscreen Washi Paper Grain + Act Theme Wash + Optional /assets/bg_battle.png
+      // 1. Offscreen Washi Paper Background
       fillWashiBackground(ctx, w, h);
-      const activeAct = ACTS.find((a) => a.id === expedition.actId);
-      if (activeAct?.themeTint) {
-        ctx.fillStyle = activeAct.themeTint;
-        ctx.fillRect(0, 0, w, h);
-      }
 
       const snap = sim ? sim.getSnapshot() : null;
+      const scroll = snap?.scrollDistance ?? 0;
+
+      // Subtle atmospheric wash tint cycling every 10 stages
+      const biomeIdx = Math.floor(((snap?.stage ?? 1) - 1) / 10) % 4;
+      const biomeTints = [
+        'rgba(22, 22, 22, 0.02)',
+        'rgba(180, 123, 43, 0.05)',
+        'rgba(200, 29, 37, 0.045)',
+        'rgba(46, 74, 98, 0.055)',
+      ];
+      ctx.fillStyle = biomeTints[biomeIdx];
+      ctx.fillRect(0, 0, w, h);
+
       ctx.save();
       if (snap && snap.shakeIntensity > 0.2) {
         const sx = (Math.random() - 0.5) * snap.shakeIntensity * 1.4;
@@ -345,78 +90,53 @@ export const BattlefieldCanvas: React.FC = () => {
       if (customBattleBg) {
         ctx.drawImage(customBattleBg, 0, 0, w, h);
       } else {
-        // Reference Sumi-e Composition: Dry-Brush Vermilion Sun + Snow-Capped Fuji + Sweeping Sakura Bough
-        drawDryBrushVermilionSun(ctx, w * 0.85, h * 0.21, Math.max(24, Math.min(w, h) * 0.115));
-        drawSumiFujiPeak(ctx, w * 0.62, h * 0.37, Math.min(w * 0.44, 420), Math.min(h * 0.32, 118));
-        drawSweepingSakuraBranch(ctx, 8, 8, Math.min(0.84, h / 340), t);
-
-        // Subtle Horizon Pine & Sakura accents
-        const horizonY = h * 0.36;
-        drawOrganicPineTree(ctx, w * 0.34, horizonY + 2, 0.68);
-        drawOrganicSakuraTree(ctx, w * 0.88, horizonY + 4, 0.6, t + 1);
-      }
-
-      // 2. Three Parallel Calligraphic Lanes (Voie Haute, Centrale, Basse)
-      for (let laneIdx = 0; laneIdx < 3; laneIdx++) {
-        const ly = LANE_Y[laneIdx] * scaleY;
-        const gx = GATE_X * scaleX;
-        const px = PORTAL_X * scaleX;
-
-        // Soft ink-wash path band
-        const laneGrad = ctx.createLinearGradient(gx, ly, px, ly);
-        laneGrad.addColorStop(0, 'rgba(26, 25, 23, 0.08)');
-        laneGrad.addColorStop(0.5, 'rgba(180, 155, 115, 0.13)');
-        laneGrad.addColorStop(1, 'rgba(200, 29, 37, 0.09)');
-        ctx.fillStyle = laneGrad;
-        ctx.fillRect(gx, ly - 16 * scaleY, px - gx, 28 * scaleY);
-
-        // Tapered calligraphic lane baseline stroke
-        drawTaperedBrushStroke(
+        drawDryBrushVermilionSun(ctx, w * 0.85, h * 0.21, Math.max(24, Math.min(w, h) * 0.11));
+        drawSumiFujiPeak(
           ctx,
-          gx + 10,
-          ly + 11 * scaleY,
-          (gx + px) * 0.5,
-          ly + 9 * scaleY + (laneIdx - 1) * 2,
-          px - 10,
-          ly + 11 * scaleY,
-          2.6,
-          1.4,
-          'rgba(26, 25, 23, 0.34)'
+          w * 0.62 - ((scroll * 0.04) % 90),
+          h * 0.39,
+          Math.min(w * 0.48, 440),
+          Math.min(h * 0.34, 120)
         );
+        drawSweepingSakuraBranch(ctx, 8, 8, Math.min(0.82, h / 340), t);
 
-        // Subtle lane seal label on left edge
-        ctx.fillStyle = 'rgba(41, 37, 36, 0.62)';
-        ctx.font = 'bold 11px "IBM Plex Mono", monospace';
-        ctx.textAlign = 'left';
-        ctx.fillText(LANE_KANJI[laneIdx], gx + 36, ly - 15 * scaleY);
-
-        // Incoming strong-enemy threat glyph on right edge of the lane!
-        if (snap && snap.laneThreats[laneIdx]) {
-          const pulse = 0.65 + Math.sin(t * 9) * 0.35;
-          const warnX = px - 26;
-          const warnY = ly - 4 * scaleY;
-          ctx.save();
-          ctx.globalAlpha = pulse;
-          ctx.fillStyle = 'rgba(200, 29, 37, 0.16)';
-          ctx.beginPath();
-          ctx.arc(warnX, warnY, 13, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.strokeStyle = '#C81D25';
-          ctx.lineWidth = 1.8;
-          ctx.stroke();
-          ctx.fillStyle = '#C81D25';
-          ctx.font = 'bold 13px "Cinzel", serif';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText('危', warnX, warnY + 0.5);
-          ctx.restore();
+        // Parallax scrolling horizon pines & sakura trees
+        const horizonY = h * 0.38;
+        const spacing = 260;
+        const offset = (scroll * 0.32) % spacing;
+        for (let px = -offset; px < w + spacing; px += spacing) {
+          drawOrganicPineTree(ctx, px + 70, horizonY + 2, 0.64);
+          drawOrganicSakuraTree(ctx, px + 195, horizonY + 4, 0.56, t + px * 0.01);
         }
       }
 
+      // 2. Calligraphic Endless Road Band
+      const roadTop = h * 0.42;
+      const roadH = h * 0.52;
+      const roadGrad = ctx.createLinearGradient(0, roadTop, 0, roadTop + roadH);
+      roadGrad.addColorStop(0, 'rgba(180, 155, 115, 0.06)');
+      roadGrad.addColorStop(0.5, 'rgba(180, 155, 115, 0.14)');
+      roadGrad.addColorStop(1, 'rgba(26, 25, 23, 0.08)');
+      ctx.fillStyle = roadGrad;
+      ctx.fillRect(0, roadTop, w, roadH);
+
+      // Scrolling ink ground strokes & milestone stones
+      drawTaperedBrushStroke(ctx, 12, roadTop + 4, w * 0.5, roadTop + 2, w - 12, roadTop + 4, 2.2, 1.2, 'rgba(22,22,22,0.28)');
+      drawTaperedBrushStroke(ctx, 12, roadTop + roadH - 4, w * 0.5, roadTop + roadH - 2, w - 12, roadTop + roadH - 4, 2.5, 1.4, 'rgba(22,22,22,0.34)');
+
+      const stoneStep = 140;
+      const stoneOff = (scroll * 0.85) % stoneStep;
+      ctx.fillStyle = 'rgba(41, 37, 36, 0.18)';
+      for (let sx = -stoneOff; sx < w + stoneStep; sx += stoneStep) {
+        ctx.beginPath();
+        ctx.ellipse(sx, h * 0.88, 12, 3.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
       if (snap) {
-        // 3. Temporary Persistent Ink Splatter Decals on Washi Floor
+        // 3. Persistent Ink Splatter Decals
         for (const dc of snap.decals) {
-          const alpha = Math.min(0.32, (dc.life / 2.0) * 0.32);
+          const alpha = Math.min(0.32, (dc.life / 2.2) * 0.32);
           ctx.save();
           ctx.translate(dc.x * scaleX, dc.y * scaleY);
           ctx.rotate(dc.rotation);
@@ -428,202 +148,102 @@ export const BattlefieldCanvas: React.FC = () => {
           ctx.restore();
         }
 
-        // 4. Telegraphed Vermilion Boss Oni Danger Zones
-        for (const tg of snap.telegraphs) {
-          const progress = Math.min(1, tg.elapsed / tg.duration);
-          const tx = tg.x * scaleX;
-          const ty = tg.y * scaleY;
-          const rx = tg.radiusX * scaleX;
-          const ry = tg.radiusY * scaleY;
-
+        // 4. Boss Telegraphed Vermilion Impact Zones
+        for (const tel of snap.telegraphs) {
+          const p = Math.min(1, tel.elapsed / Math.max(0.1, tel.duration));
+          const tx = tel.x * scaleX;
+          const ty = tel.y * scaleY;
+          const rx = tel.radiusX * scaleX;
+          const ry = tel.radiusY * scaleY;
           ctx.save();
-          ctx.fillStyle = `rgba(200, 29, 37, ${0.12 + progress * 0.25})`;
-          ctx.beginPath();
-          ctx.ellipse(tx, ty, rx * progress, ry * progress, 0, 0, Math.PI * 2);
-          ctx.fill();
-
-          ctx.strokeStyle = '#C81D25';
-          ctx.lineWidth = 2.5;
-          ctx.setLineDash([6, 4]);
+          ctx.fillStyle = `rgba(200, 29, 37, ${0.12 + p * 0.25})`;
           ctx.beginPath();
           ctx.ellipse(tx, ty, rx, ry, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#C81D25';
+          ctx.lineWidth = 2;
+          ctx.setLineDash([6, 4]);
           ctx.stroke();
-
-          ctx.fillStyle = '#C81D25';
-          ctx.font = 'bold 12px "Cinzel", serif';
-          ctx.textAlign = 'center';
-          ctx.fillText('FRAPPE ONI !', tx, ty - ry - 5);
-          ctx.restore();
-        }
-
-        // 5. Left: Allied Calligraphic Torii Gate (+ Optional /assets/torii.png)
-        const gx = GATE_X * scaleX;
-        const gy = LANE_Y[1] * scaleY + 26 * scaleY;
-        drawOrganicTorii(ctx, gx, gy, unitScale * 1.15);
-
-        const gatePct = Math.max(0, snap.gateHp / snap.gateMaxHp);
-        const gateBarY = LANE_Y[0] * scaleY - 46 * scaleY;
-        ctx.fillStyle = '#EAE2D3';
-        ctx.fillRect(gx - 34, gateBarY, 68, 9);
-        ctx.fillStyle = gatePct > 0.35 ? '#161616' : '#C81D25';
-        ctx.fillRect(gx - 34, gateBarY, 68 * gatePct, 9);
-        ctx.strokeStyle = '#1A1917';
-        ctx.lineWidth = 1.5;
-        ctx.strokeRect(gx - 34, gateBarY, 68, 9);
-
-        if (snap.gateTurretCount > 0) {
-          drawInkWashDab(
-            ctx,
-            gx + 6,
-            gateBarY + 22,
-            14,
-            14,
-            'rgba(235, 165, 55, 0.75)',
-            'rgba(200, 29, 37, 0.25)'
-          );
-        }
-
-        // 6. Right: Vermilion Oni Corruption Portal spanning the scroll
-        const px = PORTAL_X * scaleX;
-        const py = LANE_Y[1] * scaleY;
-        drawInkWashDab(
-          ctx,
-          px,
-          py,
-          38 * unitScale,
-          88 * scaleY,
-          'rgba(200, 29, 37, 0.44)',
-          'rgba(22, 22, 22, 0.18)'
-        );
-        ctx.save();
-        ctx.translate(px, py);
-        ctx.strokeStyle = '#C81D25';
-        ctx.lineWidth = 3.5;
-        ctx.beginPath();
-        ctx.ellipse(
-          0,
-          0,
-          20 * unitScale + Math.sin(t * 3) * 2.5,
-          72 * scaleY + Math.cos(t * 3) * 3,
-          0,
-          0,
-          Math.PI * 2
-        );
-        ctx.stroke();
-        ctx.restore();
-
-        const waveRemPct = snap.portalMaxHp > 0 ? snap.portalHp / snap.portalMaxHp : 0;
-        ctx.fillStyle = '#EAE2D3';
-        ctx.fillRect(px - 32, gateBarY, 64, 9);
-        ctx.fillStyle = '#C81D25';
-        ctx.fillRect(px - 32, gateBarY, 64 * waveRemPct, 9);
-        ctx.strokeStyle = '#1A1917';
-        ctx.strokeRect(px - 32, gateBarY, 64, 9);
-
-        // 7. Golden Healing Halos around Monks & Allies
-        for (const hh of snap.healHalos) {
-          const p = 1 - hh.life / hh.maxLife;
-          ctx.save();
-          ctx.globalAlpha = Math.max(0, 1 - p);
-          ctx.strokeStyle = '#B47B2B';
-          ctx.lineWidth = 3;
+          ctx.setLineDash([]);
           ctx.beginPath();
-          ctx.ellipse(
-            hh.x * scaleX,
-            hh.y * scaleY + 6,
-            (hh.radius * (0.55 + p * 0.55)) * unitScale,
-            (hh.radius * 0.34 * (0.55 + p * 0.55)) * unitScale,
-            0,
-            0,
-            Math.PI * 2
-          );
+          ctx.ellipse(tx, ty, rx * p, ry * p, 0, 0, Math.PI * 2);
           ctx.stroke();
           ctx.restore();
         }
 
-        // 8. Zigzag Electric Chain Lightning Arcs
-        for (const arc of snap.arcs) {
+        // 5. Heal / Taiko Shockwave Halos
+        for (const hl of snap.healHalos) {
+          const alpha = Math.max(0, hl.life / hl.maxLife);
           ctx.save();
-          ctx.globalAlpha = Math.max(0, arc.life / arc.maxLife);
-          ctx.strokeStyle = '#161616';
-          ctx.lineWidth = 5;
-          ctx.beginPath();
-          arc.points.forEach((pt, idx) => {
-            const ax = pt.x * scaleX;
-            const ay = pt.y * scaleY;
-            if (idx === 0) ctx.moveTo(ax, ay);
-            else ctx.lineTo(ax, ay);
-          });
-          ctx.stroke();
-
+          ctx.globalAlpha = alpha;
           ctx.strokeStyle = '#B47B2B';
-          ctx.lineWidth = 2.4;
+          ctx.lineWidth = 2.6;
+          ctx.beginPath();
+          ctx.arc(hl.x * scaleX, hl.y * scaleY, hl.radius * (1.25 - alpha * 0.4) * unitScale, 0, Math.PI * 2);
           ctx.stroke();
           ctx.restore();
         }
 
-        // 9. Expressive Units sorted by Y depth
+        // 6. Illustrated Sumi-e Heroes & Enemies (Depth-sorted by Y)
         const sortedUnits = [...snap.units].sort((a, b) => a.y - b.y);
         for (const u of sortedUnits) {
-          drawExpressiveFighter(ctx, u, u.x * scaleX, u.y * scaleY, unitScale, t);
+          drawIllustratedCharacter(ctx, u, u.x * scaleX, u.y * scaleY, unitScale, t);
         }
 
-        // 10. Sword Slash Brush Arcs
+        // 7. Calligraphic Slash Arcs
         for (const sl of snap.slashes) {
+          const alpha = Math.max(0, sl.life / sl.maxLife);
           ctx.save();
           ctx.translate(sl.x * scaleX, sl.y * scaleY);
           ctx.rotate(sl.angle);
-          ctx.globalAlpha = Math.max(0, sl.life / sl.maxLife);
+          ctx.globalAlpha = alpha;
           ctx.strokeStyle = sl.color;
-          ctx.lineWidth = 4.5;
+          ctx.lineWidth = 4.2;
+          ctx.lineCap = 'round';
           ctx.beginPath();
-          ctx.arc(0, 0, 26 * unitScale, -Math.PI * 0.45, Math.PI * 0.45);
+          ctx.arc(0, 0, 22 * unitScale, -0.9, 0.9);
           ctx.stroke();
           ctx.restore();
         }
 
-        // 11. Curved Arrows & Gun Projectiles
-        for (const pr of snap.projectiles) {
-          const prx = pr.x * scaleX;
-          const pry = pr.y * scaleY;
-          const col =
-            pr.side === 'enemy'
-              ? '#C81D25'
-              : pr.glyphElement === 'wind' || pr.glyphElement === 'lightning'
-              ? '#B47B2B'
-              : pr.glyphElement === 'vermilion'
-              ? '#C81D25'
-              : '#161616';
-
-          if (pr.isGunshot) {
-            ctx.fillStyle = col;
-            ctx.beginPath();
-            ctx.arc(prx, pry, 4.8, 0, Math.PI * 2);
-            ctx.fill();
-          } else {
-            // Oriented calligraphic arrow along parabolic tangent
-            ctx.save();
-            ctx.translate(prx, pry);
-            ctx.rotate(pr.angle);
-            ctx.strokeStyle = col;
-            ctx.lineWidth = 2.4;
-            ctx.beginPath();
-            ctx.moveTo(-11, 0);
-            ctx.lineTo(8, 0);
-            ctx.stroke();
-            // Arrowhead
-            ctx.fillStyle = col;
-            ctx.beginPath();
-            ctx.moveTo(11, 0);
-            ctx.lineTo(4, -3.5);
-            ctx.lineTo(4, 3.5);
-            ctx.closePath();
-            ctx.fill();
-            ctx.restore();
-          }
+        // 8. Lightning Chain Arcs
+        for (const arc of snap.arcs) {
+          const alpha = Math.max(0, arc.life / arc.maxLife);
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          ctx.strokeStyle = '#B47B2B';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          arc.points.forEach((pt, idx) => {
+            if (idx === 0) ctx.moveTo(pt.x * scaleX, pt.y * scaleY);
+            else ctx.lineTo(pt.x * scaleX, pt.y * scaleY);
+          });
+          ctx.stroke();
+          ctx.restore();
         }
 
-        // 12. Ink Splatter Particles
+        // 9. Curved Arrows / Projectiles
+        for (const pr of snap.projectiles) {
+          ctx.save();
+          ctx.translate(pr.x * scaleX, pr.y * scaleY);
+          ctx.rotate(pr.angle);
+          ctx.strokeStyle = '#161616';
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          ctx.moveTo(-10, 0);
+          ctx.lineTo(9, 0);
+          ctx.stroke();
+          ctx.fillStyle = '#C81D25';
+          ctx.beginPath();
+          ctx.moveTo(11, 0);
+          ctx.lineTo(4, -3.5);
+          ctx.lineTo(4, 3.5);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        }
+
+        // 10. Ink Splatter Particles
         for (const pt of snap.particles) {
           ctx.save();
           ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
@@ -634,26 +254,37 @@ export const BattlefieldCanvas: React.FC = () => {
           ctx.restore();
         }
 
-        // 13. Floating Damage Numbers
+        // 11. Floating Damage & Skill Banners
         for (const ft of snap.floatingTexts) {
           ctx.save();
           ctx.globalAlpha = Math.max(0, ft.life / ft.maxLife);
           ctx.fillStyle = ft.color;
-          ctx.font = `bold ${ft.isCrit ? 18 : 14}px "IBM Plex Mono", monospace`;
+          ctx.font = `bold ${ft.isCrit ? 15 : 13}px "IBM Plex Mono", monospace`;
           ctx.textAlign = 'center';
           ctx.fillText(ft.text, ft.x * scaleX, ft.y * scaleY);
           ctx.restore();
         }
 
-        if (snap.stormTimer > 0) {
-          ctx.fillStyle = 'rgba(22, 22, 22, 0.07)';
-          ctx.fillRect(0, 0, w, h);
-        }
-
-        // 14. Special Full-Screen Attack: Calligraphic Ink Dragon Sweep
+        // 12. Calligraphic Ink Dragon Sweep
         if (snap.dragonStrokeTimer > 0) {
           const progress = Math.min(1, Math.max(0, 1 - snap.dragonStrokeTimer / 1.15));
           drawCalligraphicDragonSweep(ctx, w, h, progress, t);
+        }
+
+        // 13. Stage Clear Banner Overlay
+        if (snap.waveCleared) {
+          ctx.save();
+          ctx.fillStyle = 'rgba(22, 22, 22, 0.85)';
+          ctx.fillRect(w / 2 - 110, h * 0.12, 220, 30);
+          ctx.strokeStyle = '#B47B2B';
+          ctx.lineWidth = 1.5;
+          ctx.strokeRect(w / 2 - 110, h * 0.12, 220, 30);
+          ctx.fillStyle = '#FAF8F5';
+          ctx.font = 'bold 14px "Cinzel", serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(`PALIER ${snap.stage} PURIFIÉ →`, w / 2, h * 0.12 + 15);
+          ctx.restore();
         }
       }
 
@@ -663,7 +294,7 @@ export const BattlefieldCanvas: React.FC = () => {
 
     rafId = requestAnimationFrame(render);
     return () => cancelAnimationFrame(rafId);
-  }, [combatRef, expedition.active, expedition.actId]);
+  }, [afkCombatRef, expedition.active]);
 
   return (
     <div

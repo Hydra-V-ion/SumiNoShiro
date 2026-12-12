@@ -16,43 +16,43 @@ const TABS: { id: GuideTab; label: string; icon: React.ReactNode }[] = [
 const EIGHT_STEPS = [
   {
     num: 1,
-    title: 'Poser une Pierre à Encre (Suzuri)',
-    desc: 'Sélectionnez la Pierre à Encre dans le dock du bas et cliquez sur une case du plateau isométrique pour produire de l’Encre Pure en continu.',
+    title: 'Poser vos sources de ressources (avec limites)',
+    desc: 'Placez des Pierres à Encre et Forêts de Bambous (max 3 au départ, jusqu’à 6 à haut niveau). Chaque carte du dock indique « Posés : X / MAX ».',
   },
   {
     num: 2,
-    title: 'Bâtir un Dojo Calligraphique adjacent',
-    desc: 'Placez un Dojo à côté de votre Pierre à Encre : un filet d’encre vivant relie les deux bâtiments et accélère vos invocations (+15% vitesse).',
+    title: 'Invoquer des Héros au Pavillon des Légendes',
+    desc: 'Ouvrez le Pavillon des Légendes pour utiliser votre tirage gratuit puis vos Sceaux Vermillon (×1 ou ×10) afin de recruter Sasaki Kojirō, Miyamoto Musashi, Oda Nobunaga…',
   },
   {
     num: 3,
-    title: 'Améliorer un bâtiment (Niv. 1 → 5)',
-    desc: 'Cliquez sur n’importe quel bâtiment posé pour ouvrir son inspecteur et l’améliorer. Chaque niveau ajoute des détails architecturaux (lanterne, pagode, bannières vermillon, feuille d’or).',
+    title: 'Composer votre Escouade de 5 Héros',
+    desc: 'Équipez jusqu’à 5 héros actifs dans la Caserne et dépensez votre Encre et votre Bois pour les faire monter du Niveau 1 au Niveau 100.',
   },
   {
     num: 4,
-    title: 'Ouvrir le Rouleau d’Expédition',
-    desc: 'Cliquez sur « Expédition » à droite du Sanctuaire et choisissez l’Acte I (jusqu’à 6 Actes progressifs avec leurs propres Boss et Reliques).',
+    title: 'Améliorer vos bâtiments (Niv. 1 → 5)',
+    desc: 'Cliquez sur un bâtiment posé pour l’améliorer. Chaque niveau fait évoluer son architecture (soubassement en pierre, lanternes, pagode, bannières vermillon, feuille d’or).',
   },
   {
     num: 5,
-    title: 'Fusionner les cartes Ofuda (R.1 → R.4)',
-    desc: 'Sur le Tapis d’Assemblage, glissez (ou cliquez) deux cartes identiques ensemble pour les faire évoluer vers un rang supérieur (ex: 2 Ashigaru → Samouraï).',
+    title: 'Lancer la Campagne Roguelike AFK Infinie',
+    desc: 'Choisissez un checkpoint (Palier 1, 11, 21…) et lancez l’assaut : vos 5 héros avancent, combattent et lancent leurs compétences signature 100% automatiquement.',
   },
   {
     num: 6,
-    title: 'Déployer sur les 3 Voies & Utiliser les Glyphes',
-    desc: 'Assignez vos unités aux 3 Sceaux d’Invocation (Voie Haute, Centrale, Basse). Dès le Niveau 3, infusez des Glyphes élémentaires (Foudre, Pierre, Vent, Vermillon, Brume) sur vos unités.',
+    title: 'Équiper & Fusionner les 6 Pouvoirs de Run',
+    desc: 'À chaque niveau de combat gagné, choisissez un Pouvoir Passif (Lame de Foudre, Frappe Critique, Onde Taiko…). Fusionnez les paires identiques (R.1 → R.4) sur l’Autel.',
   },
   {
     num: 7,
-    title: 'Déclencher l’Harmonie : Trait du Dragon',
-    desc: 'Chaque fusion remplit la jauge d’Harmonie. À 100%, cliquez sur « Harmonie » pour invoquer un immense Dragon d’Encre qui balaie tout le champ de bataille !',
+    title: 'Activer le Mode Auto-Choix (Pur AFK)',
+    desc: 'Activez « Auto-Choix » pour laisser l’IA sélectionner et fusionner les pouvoirs automatiquement pendant que vos héros farm les Paliers et les Boss.',
   },
   {
     num: 8,
-    title: 'Repli Stratégique & Atelier d’Estampes',
-    desc: 'Le bouton « Repli » rentre au Sanctuaire en conservant 100% du butin. Dépensez vos Sceaux Vermillon dans l’Atelier d’Estampes (Niv. 4) pour renforcer définitivement vos familles de cartes.',
+    title: 'Mini-Boss (P.5), Seigneurs Boss (P.10) & Trait du Dragon',
+    desc: 'Un Mini-Boss apparaît tous les 5 paliers et un Seigneur Boss tous les 10 paliers. À 100% d’Harmonie, déclenchez le Trait du Dragon pour ravager tout l’écran !',
   },
 ];
 
@@ -239,46 +239,45 @@ export const GuideModal: React.FC = () => {
             </div>
           )}
 
-          {/* TAB 3: COMBAT & MAT */}
+          {/* TAB 3: COMBAT & AFK POWERS */}
           {guideTab === 'combat' && (
             <div className="space-y-4">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 <div className="bg-[#EFE8D8] border border-[#161616]/25 p-4 space-y-1.5">
                   <h4 className="font-bold text-base flex items-center gap-2">
                     <Shield className="w-4 h-4 text-[#C81D25]" />
-                    Les 3 Voies de Combat
+                    Escouade de 5 Héros (100% AFK)
                   </h4>
                   <p className="text-sm text-[#292524] leading-snug">
-                    Le champ de bataille comporte 3 voies parallèles : <strong>Haute (1)</strong>, <strong>Centrale (2)</strong> et <strong>Basse (3)</strong>. Chaque Sceau d’Invocation déploie ses unités sur sa voie. Surveillez les glyphes rouges d’alerte à droite pour anticiper les ennemis lourds !
+                    Vos 5 héros avancent, ciblent et déclenchent automatiquement leurs <strong>Compétences Signature</strong> (<em>Tsubame Gaeshi</em> de Kojirō, <em>Niten Ichi-ryū</em> de Musashi, <em>Salve de Nagashino</em> de Nobunaga…). Tout le butin est crédité en direct !
                   </p>
                 </div>
 
                 <div className="bg-[#EFE8D8] border border-[#161616]/25 p-4 space-y-1.5">
-                  <h4 className="font-bold text-base">Fusion de Rangs (R.1 → R.4)</h4>
+                  <h4 className="font-bold text-base">Autel des 6 Pouvoirs & Fusion (R.1 → R.4)</h4>
                   <p className="text-sm text-[#292524] leading-snug">
-                    Glissez une carte sur une carte identique (ou tapez l’une puis l’autre sur mobile) pour la fusionner. Exemple : <em>Ashigaru → Samouraï → Général Shogun → Shogun Céleste</em>. Le bouton <strong>Fusionner tout</strong> combine instantanément toutes les paires.
+                    En montant de niveau durant la run, choisissez parmi 3 Pouvoirs Passifs. Glissez ou tapez deux pouvoirs identiques de même rang pour les fusionner jusqu’au <strong>Rang 4</strong>, ou activez <strong>Auto-Choix</strong> pour un mode 100% AFK.
                   </p>
                 </div>
 
                 <div className="bg-[#EFE8D8] border border-[#161616]/25 p-4 space-y-1.5">
-                  <h4 className="font-bold text-base">Glyphes Élémentaires & Dragon Ryū</h4>
+                  <h4 className="font-bold text-base">Paliers Infinis, Boss & Checkpoints</h4>
                   <p className="text-sm text-[#292524] leading-snug">
-                    Glissez un <strong>Glyphe</strong> sur une unité pour l’infuser : <em>Foudre</em> (éclairs en chaîne), <em>Pierre</em> (+PV & armure), <em>Vent</em> (+portée & recul), <em>Vermillon</em> (vol de vie & critique), <em>Brume</em> (30% esquive). Fusionner un <strong>Shogun R.3 + Foudre/Vermillon</strong> invoque le <strong>Dragon d’Encre Ryū</strong> !
+                    Un <strong>Mini-Boss Oni</strong> apparaît tous les 5 paliers et un <strong>Seigneur Boss Légendaire</strong> tous les 10 paliers. Votre Palier Record débloque des checkpoints (Palier 1, 11, 21…) pour reprendre plus loin !
                   </p>
                 </div>
 
                 <div className="bg-[#EFE8D8] border border-[#161616]/25 p-4 space-y-1.5">
-                  <h4 className="font-bold text-base">Harmonie & Repli Stratégique</h4>
+                  <h4 className="font-bold text-base">Limites de Construction & Pavillon</h4>
                   <p className="text-sm text-[#292524] leading-snug">
-                    Chaque fusion remplit la jauge d’<strong>Harmonie</strong>. À 100%, déclenchez le <strong>Trait du Dragon</strong> pour ravager toutes les voies. Si la Porte faiblit, utilisez le <strong>Repli Stratégique</strong> à tout moment : vous rentrez au Sanctuaire avec <strong>100% du butin</strong> récolté !
+                    Les bâtiments de production (*Pierres à Encre*, *Bambous*) sont limités à 3 (puis jusqu’à 6 en montant de niveau), les soutiens à 2, et les Merveilles & le <em>Pavillon des Légendes</em> à 1.
                   </p>
                 </div>
               </div>
 
               <div className="bg-[#161616] text-[#F4EFE6] p-3.5 text-sm flex flex-wrap gap-x-6 gap-y-1.5">
-                <span className="font-bold text-[#B47B2B]">Raccourcis clavier :</span>
-                <span><kbd className="px-1.5 py-0.5 bg-[#292524] font-mono">1</kbd> <kbd className="px-1.5 py-0.5 bg-[#292524] font-mono">2</kbd> <kbd className="px-1.5 py-0.5 bg-[#292524] font-mono">3</kbd> Déployer la carte sélectionnée sur la voie</span>
-                <span><kbd className="px-1.5 py-0.5 bg-[#292524] font-mono">Espace</kbd> Pause / Reprendre</span>
+                <span className="font-bold text-[#B47B2B]">Raccourci :</span>
+                <span><kbd className="px-1.5 py-0.5 bg-[#292524] font-mono">Espace</kbd> Pause / Reprendre le combat AFK</span>
               </div>
             </div>
           )}

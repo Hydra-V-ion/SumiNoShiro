@@ -1,12 +1,13 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
-  ACTS,
   BUILDINGS,
   BUILDING_ORDER,
+  getBuildingMaxCount,
   RELICS,
   RELIC_ORDER,
   UPGRADEABLE_FAMILIES,
 } from '../../data/gameData';
+import { HEROES, RARITY_META } from '../../data/heroesData';
 import { useGame } from '../../context/GameContext';
 import { getOccupiedCells } from '../../engine/synergyEngine';
 import { BuildingCategory, BuildingId } from '../../types/game';
@@ -19,7 +20,6 @@ import {
   ChevronUp,
   Compass,
   Crosshair,
-  Eye,
   HelpCircle,
   Lock,
   Move,
@@ -27,6 +27,7 @@ import {
   Sparkles,
   Swords,
   Trash2,
+  Users,
   X,
   ZoomIn,
   ZoomOut,
@@ -44,6 +45,7 @@ export const SanctuaryView: React.FC = () => {
     sanctuary,
     bonuses,
     canAfford,
+    getBuildingCount,
     placeBuilding,
     getBuildingUpgradeCost,
     upgradePlacedBuilding,
@@ -55,6 +57,7 @@ export const SanctuaryView: React.FC = () => {
     upgradeCardFamily,
     startExpedition,
     openGuide,
+    openHeroesModal,
   } = useGame();
 
   const [dockTab, setDockTab] = useState<BuildingCategory>('production');
@@ -73,7 +76,7 @@ export const SanctuaryView: React.FC = () => {
   } | null>(null);
 
   const [sideDrawer, setSideDrawer] = useState<'none' | 'expedition' | 'relics' | 'workshop'>('none');
-  const [selectedActId, setSelectedActId] = useState<number>(1);
+  const [selectedCheckpoint, setSelectedCheckpoint] = useState<number>(1);
   const cameraApiRef = useRef<{
     zoomIn: () => void;
     zoomOut: () => void;
@@ -223,6 +226,16 @@ export const SanctuaryView: React.FC = () => {
               <span className="w-px h-5 bg-[#161616]/25" />
               <button
                 type="button"
+                onClick={() => openHeroesModal(sanctuary.freeGachaAvailable ? 'gacha' : 'squad')}
+                className={`w-8 h-8 flex items-center justify-center cursor-pointer hover:bg-[#F4EFE6] ${
+                  sanctuary.tutorialStep === 2 || sanctuary.freeGachaAvailable ? 'tutorial-pulse' : ''
+                }`}
+                title="Pavillon des Légendes (Héros & Invocation)"
+              >
+                <Users className="w-4 h-4 text-[#C81D25]" />
+              </button>
+              <button
+                type="button"
                 onClick={() => setSideDrawer(sideDrawer === 'relics' ? 'none' : 'relics')}
                 className={`w-8 h-8 flex items-center justify-center cursor-pointer ${
                   sideDrawer === 'relics' ? 'bg-[#161616] text-[#FAF8F5]' : 'hover:bg-[#F4EFE6]'
@@ -314,6 +327,17 @@ export const SanctuaryView: React.FC = () => {
 
           <button
             type="button"
+            onClick={() => openHeroesModal(sanctuary.freeGachaAvailable ? 'gacha' : 'squad')}
+            className={`px-4 py-2 parchment-panel font-display font-bold text-sm text-[#161616] flex items-center gap-2 cursor-pointer hover:bg-[#F4EFE6] ${
+              sanctuary.tutorialStep === 2 || sanctuary.freeGachaAvailable ? 'tutorial-pulse' : ''
+            }`}
+          >
+            <Users className="w-4 h-4 text-[#C81D25]" />
+            Pavillon des Légendes ({sanctuary.activeSquad.filter(Boolean).length}/5)
+          </button>
+
+          <button
+            type="button"
             onClick={() => setSideDrawer(sideDrawer === 'relics' ? 'none' : 'relics')}
             className="px-4 py-2 parchment-panel font-display font-bold text-sm text-[#161616] flex items-center gap-2 cursor-pointer hover:bg-[#F4EFE6]"
           >
@@ -393,6 +417,17 @@ export const SanctuaryView: React.FC = () => {
             </p>
 
             <div className="flex flex-wrap items-center gap-2">
+              {inspectedBuilding.buildingId === 'legends_pavilion' && (
+                <button
+                  type="button"
+                  onClick={() => openHeroesModal('squad')}
+                  className="w-full px-3 py-2 hanko-seal font-display font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Users className="w-4 h-4" />
+                  Ouvrir la Caserne & Invocation
+                </button>
+              )}
+
               {inspectedBuilding.buildingId !== 'ink_path' &&
                 inspectedBuilding.buildingId !== 'calligraphic_bridge' &&
                 inspectedUpgradeCost && (
@@ -458,14 +493,14 @@ export const SanctuaryView: React.FC = () => {
                   <div className="shrink-0 flex items-center justify-between border-b border-[#1A1917] px-3 py-2.5 sm:px-4 sm:py-3">
                     <h3 className="font-display text-lg sm:text-xl font-bold uppercase flex items-center gap-2">
                       <Compass className="w-5 h-5 text-[#C81D25]" />
-                      Choisir un Acte ({ACTS.length})
+                      Campagne AFK Infinie
                     </h3>
                     <div className="flex items-center gap-1">
                       <button
                         type="button"
                         onClick={() => openGuide('combat')}
                         className="min-h-[36px] min-w-[36px] flex items-center justify-center text-[#292524] hover:text-[#C81D25] cursor-pointer"
-                        title="Aide sur le combat et les Actes"
+                        title="Aide sur la Campagne AFK"
                       >
                         <HelpCircle className="w-4 h-4" />
                       </button>
@@ -479,57 +514,75 @@ export const SanctuaryView: React.FC = () => {
                       </button>
                     </div>
                   </div>
-                  <div className="flex-1 overflow-y-auto overscroll-contain p-3 sm:p-4 space-y-2">
-                    {ACTS.map((act) => {
-                      const actUnlocked =
-                        act.id <= sanctuary.highestActUnlocked && act.minLevel <= sanctuary.scribeLevel;
-                      const needsLevel = act.minLevel > sanctuary.scribeLevel;
-                      return (
+                  <div className="flex-1 overflow-y-auto overscroll-contain p-3 sm:p-4 space-y-3">
+                    <div className="bg-[#F4EFE6] border border-[#161616]/30 p-3 text-sm">
+                      <div className="font-display font-bold text-base flex items-center justify-between">
+                        <span>Palier Record : P.{sanctuary.highestStageReached}</span>
+                        <span className="text-xs font-mono-stats text-[#C81D25]">100% AFK</span>
+                      </div>
+                      <p className="text-xs sm:text-sm text-[#292524] mt-1">
+                        Votre escouade de 5 héros avance automatiquement. Mini-Boss tous les 5 paliers, Seigneur Boss tous les 10 paliers !
+                      </p>
+                      <div className="mt-2 flex items-center gap-1.5 flex-wrap">
+                        {sanctuary.activeSquad.map((hId, i) =>
+                          hId ? (
+                            <span
+                              key={i}
+                              className="px-2 py-0.5 text-xs font-display font-bold text-[#FAF8F5]"
+                              style={{ backgroundColor: RARITY_META[HEROES[hId].rarity].color }}
+                            >
+                              {HEROES[hId].kanji} {HEROES[hId].name.split(' ')[0]}
+                            </span>
+                          ) : null
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <div className="text-xs font-display font-bold uppercase text-[#292524]">
+                        Choisir un Palier de départ (Checkpoints) :
+                      </div>
+                      {Array.from(
+                        { length: Math.max(1, Math.floor((sanctuary.highestStageReached - 1) / 10) + 1) },
+                        (_, idx) => idx * 10 + 1
+                      ).map((cp) => (
                         <button
-                          key={act.id}
+                          key={cp}
                           type="button"
-                          disabled={!actUnlocked}
-                          onClick={() => setSelectedActId(act.id)}
-                          className={`w-full text-left p-3 border-2 text-sm transition-all ${
-                            !actUnlocked
-                              ? 'bg-[#EAE2D3] border-[#1A1917]/40 text-[#292524] opacity-65 cursor-not-allowed'
-                              : selectedActId === act.id
-                              ? 'bg-[#F4EFE6] border-[#C81D25] cursor-pointer'
-                              : 'bg-[#F4EFE6] border-[#1A1917] hover:border-[#C81D25] cursor-pointer'
+                          onClick={() => setSelectedCheckpoint(cp)}
+                          className={`w-full text-left p-2.5 border-2 text-sm flex items-center justify-between cursor-pointer ${
+                            selectedCheckpoint === cp
+                              ? 'bg-[#F4EFE6] border-[#C81D25]'
+                              : 'bg-[#F4EFE6] border-[#1A1917]/40 hover:border-[#C81D25]'
                           }`}
                         >
-                          <div className="font-display font-bold text-base flex items-center justify-between gap-2 text-[#161616]">
-                            <span>
-                              {act.kanji} {act.name}
-                            </span>
-                            {!actUnlocked && (
-                              <span className="inline-flex items-center gap-1 text-xs font-mono-stats bg-[#161616] text-[#FAF8F5] px-1.5 py-0.5 shrink-0">
-                                <Lock className="w-3 h-3" />
-                                {needsLevel ? `Niv. ${act.minLevel}+` : `Acte ${act.id - 1}`}
-                              </span>
-                            )}
-                          </div>
-                          <p className="text-sm text-[#292524] mt-0.5">{act.subtitle}</p>
-                          <div className="text-sm font-mono-stats text-[#161616] font-bold mt-1 flex flex-wrap items-center justify-between gap-1">
-                            <span>Relique : {RELICS[act.relicReward].name}</span>
-                            {bonuses.bossWavePreviewUnlocked && (
-                              <span className="inline-flex items-center gap-1 text-[#C81D25]">
-                                <Eye className="w-3.5 h-3.5" />
-                                Boss : {act.bossName}
-                              </span>
-                            )}
-                          </div>
+                          <span className="font-display font-bold">
+                            Palier {cp} {cp === 1 ? '— Départ' : `— Checkpoint #${Math.floor(cp / 10) + 1}`}
+                          </span>
+                          <span className="text-xs font-mono-stats text-[#292524]">
+                            Boss au P.{cp + 9}
+                          </span>
                         </button>
-                      );
-                    })}
+                      ))}
+                    </div>
                   </div>
-                  <div className="shrink-0 border-t border-[#1A1917] bg-[#EFE8D8] p-3 sm:p-4">
+                  <div className="shrink-0 border-t border-[#1A1917] bg-[#EFE8D8] p-3 sm:p-4 flex gap-2">
                     <button
                       type="button"
-                      onClick={() => startExpedition(selectedActId)}
-                      className="w-full py-2.5 sm:py-3 hanko-seal font-display font-bold text-base uppercase tracking-wider cursor-pointer"
+                      onClick={() => {
+                        setSideDrawer('none');
+                        openHeroesModal('squad');
+                      }}
+                      className="px-3 py-2.5 bg-[#161616] text-[#FAF8F5] font-display font-bold text-sm cursor-pointer"
                     >
-                      Lancer l’Expédition
+                      Escouade
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => startExpedition(selectedCheckpoint)}
+                      className="flex-1 py-2.5 sm:py-3 hanko-seal font-display font-bold text-base uppercase tracking-wider cursor-pointer"
+                    >
+                      Lancer (Palier {selectedCheckpoint})
                     </button>
                   </div>
                 </>
@@ -763,17 +816,18 @@ export const SanctuaryView: React.FC = () => {
             {dockBuildings.map((bId) => {
               const def = BUILDINGS[bId];
               const locked = def.unlockLevel > sanctuary.scribeLevel;
+              const currentCount = getBuildingCount(bId);
+              const maxAllowed = getBuildingMaxCount(bId, sanctuary.scribeLevel);
+              const atLimit = currentCount >= maxAllowed;
               const affordable = canAfford(def.cost);
-              const isSelected = selectedBuildId === bId && !movingInstanceId;
-              const isTutorialTarget =
-                (sanctuary.tutorialStep === 1 && bId === 'suzuri') ||
-                (sanctuary.tutorialStep === 2 && bId === 'calligraphy_dojo');
+              const isSelected = selectedBuildId === bId && !movingInstanceId && !atLimit;
+              const isTutorialTarget = sanctuary.tutorialStep === 1 && bId === 'suzuri';
 
               return (
                 <button
                   key={bId}
                   type="button"
-                  disabled={locked}
+                  disabled={locked || atLimit}
                   onMouseEnter={() => setHoveredDockBuilding(bId)}
                   onMouseLeave={() => setHoveredDockBuilding(null)}
                   onClick={() => {
@@ -781,12 +835,12 @@ export const SanctuaryView: React.FC = () => {
                     setSelectedBuildId(isSelected ? null : bId);
                   }}
                   className={`relative min-w-[168px] sm:min-w-[225px] h-24 sm:h-auto snap-start p-2 sm:p-2.5 border flex items-center gap-2 sm:gap-3 text-left transition-colors shadow-[0_3px_12px_rgba(22,22,22,0.07)] shrink-0 ${
-                    locked
+                    locked || atLimit
                       ? 'bg-[#EFE8D8] border-[#161616]/25 opacity-65 cursor-not-allowed grayscale'
                       : isSelected
                       ? 'bg-[#FAF6EE] border-[#C81D25] ring-2 ring-[#C81D25] cursor-pointer'
                       : 'bg-[#FAF6EE] border-[#161616]/35 hover:border-[#C81D25] cursor-pointer'
-                  } ${!locked && !affordable ? 'opacity-75' : ''} ${
+                  } ${!locked && !atLimit && !affordable ? 'opacity-75' : ''} ${
                     isTutorialTarget ? 'tutorial-pulse' : ''
                   }`}
                 >
@@ -811,12 +865,16 @@ export const SanctuaryView: React.FC = () => {
                         ) : null}
                       </div>
                     )}
-                    {!locked && def.baseProduction && (
-                      <div className="text-xs sm:text-sm font-mono-stats text-[#292524] font-bold leading-tight mt-0.5">
-                        {def.baseProduction.pureInk ? `+${def.baseProduction.pureInk}墨/s` : ''}
-                        {def.baseProduction.cedarWood && def.baseProduction.cedarWood > 0
-                          ? ` +${def.baseProduction.cedarWood}杉/s`
-                          : ''}
+                    {!locked && (
+                      <div className="text-[11px] sm:text-xs font-mono-stats font-bold leading-tight mt-0.5 flex items-center justify-between gap-1">
+                        <span className={atLimit ? 'text-[#C81D25]' : 'text-[#292524]'}>
+                          Posés : {currentCount}/{maxAllowed >= 99 ? '∞' : maxAllowed}
+                        </span>
+                        {def.baseProduction?.pureInk ? (
+                          <span className="text-[#292524]">+{def.baseProduction.pureInk}墨/s</span>
+                        ) : def.baseProduction?.cedarWood && def.baseProduction.cedarWood > 0 ? (
+                          <span className="text-[#292524]">+{def.baseProduction.cedarWood}杉/s</span>
+                        ) : null}
                       </div>
                     )}
                   </div>

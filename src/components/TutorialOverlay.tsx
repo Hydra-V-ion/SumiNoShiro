@@ -5,28 +5,20 @@ import { Gift, ScrollText, Shield, Swords, X } from 'lucide-react';
 
 const STEPS: Record<number, { title: string; body: string }> = {
   1: {
-    title: 'Action 1 / 5 — Bâtir la Source d’Encre',
-    body: 'Sélectionnez la « Pierre à Encre » dans le dock en bas, puis cliquez sur une tuile libre du plateau isométrique.',
+    title: 'Action 1 / 4 — Bâtir la Source d’Encre',
+    body: 'Sélectionnez la « Pierre à Encre » dans le dock en bas (limite 3 → 6) et posez-la sur une tuile libre du plateau isométrique.',
   },
   2: {
-    title: 'Action 2 / 5 — Tracer une Synergie',
-    body: 'Ouvrez l’onglet « Militaire », choisissez le « Dojo Calligraphique » et posez-le sur une tuile adjacente à la Pierre à Encre.',
+    title: 'Action 2 / 4 — Invoquer un Héros Gratuit !',
+    body: 'Ouvrez le « Pavillon des Légendes » (bouton Héros) et utilisez votre Invocation ×1 GRATUITE pour agrandir votre escouade de 5 héros.',
   },
   3: {
-    title: 'Action 3 / 5 — Ouvrir le Rouleau de Combat',
-    body: 'Votre Sanctuaire génère désormais son encre ! Cliquez sur « Ouvrir le Rouleau » (en haut à droite) pour lancer l’Acte I.',
+    title: 'Action 3 / 4 — Lancer la Campagne AFK',
+    body: 'Cliquez sur « Ouvrir le Rouleau » (ou Campagne AFK) pour envoyer votre escouade affronter les paliers infinis automatiquement !',
   },
   4: {
-    title: 'Action 4 / 5 — Fusionner deux Talismans',
-    body: 'Glissez une carte « Ashigaru » sur la seconde (ou cliquez sur les deux) pour calligraphier un Samouraï de Rang 2.',
-  },
-  5: {
-    title: 'Action 5 / 5 — Choisir une Voie d’Invocation',
-    body: 'Déposez votre « Samouraï » sur l’un des 3 Sceaux d’Invocation (Voie Haute, Centrale ou Basse) pour contrer les Oni !',
-  },
-  6: {
-    title: 'Initiation Accomplie — Récompense du Scribe',
-    body: 'Vous maîtrisez les 3 voies et les fusions ! Le bouton « Repli Stratégique » conserve 100% du butin. Réclamez votre tribut :',
+    title: 'Initiation Accomplie — Tribut du Maître-Scribe',
+    body: 'Vos héros combattent et lancent leurs compétences tout seuls ! Fusionnez vos Pouvoirs sur l’Autel ou activez « Auto-Choix ». Réclamez votre tribut :',
   },
 };
 
@@ -88,10 +80,10 @@ export const TutorialOverlay: React.FC = () => {
             <div className="p-3 sm:p-3.5 bg-[#F4EFE6] border-2 border-[#1A1917] flex items-start gap-3">
               <Swords className="w-5 h-5 sm:w-6 sm:h-6 text-[#C81D25] shrink-0 mt-0.5" />
               <div>
-                <strong className="font-display text-sm sm:text-base">2. L’Expédition à 3 Voies :</strong>{' '}
-                Fusionnez vos talismans <em>Ofuda</em> et vos Glyphes sur le tapis, puis assignez
-                vos champions aux <strong>3 Voies (Haute, Centrale, Basse)</strong> pour écraser les
-                Boss Oni.
+                <strong className="font-display text-sm sm:text-base">2. Escouade de 5 Héros & Campagne AFK :</strong>{' '}
+                Invoquez des légendes historiques (<em>Sasaki Kojirō</em>, <em>Miyamoto Musashi</em>,{' '}
+                <em>Oda Nobunaga</em>…), améliorez-les au village et laissez votre escouade conquérir
+                les <strong>Paliers Infinis</strong> en mode AFK avec des Pouvoirs fusionnables !
               </div>
             </div>
           </div>
@@ -155,14 +147,14 @@ export const TutorialOverlay: React.FC = () => {
             {info.body}
           </p>
 
-          {step === 6 && (
+          {step === 4 && (
             <button
               type="button"
               onClick={completeTutorialFinalStep}
               className="px-4 py-1.5 hanko-seal font-display font-bold text-sm flex items-center gap-1.5 cursor-pointer hover:brightness-110 shrink-0"
             >
               <Gift className="w-4 h-4" />
-              +50 Encre & +50 XP
+              +60 Encre, +5 Sceaux & +50 XP
             </button>
           )}
         </div>

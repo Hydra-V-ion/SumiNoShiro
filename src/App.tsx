@@ -6,6 +6,7 @@ import { SanctuaryView } from './components/Sanctuary/SanctuaryView';
 import { ExpeditionView } from './components/Expedition/ExpeditionView';
 import { TutorialOverlay } from './components/TutorialOverlay';
 import { GuideModal } from './components/GuideModal';
+import { HeroesModal } from './components/Heroes/HeroesModal';
 
 const GameShell: React.FC = () => {
   const { mode, uiScale } = useGame();
@@ -34,6 +35,7 @@ export function App() {
       <GameShell />
       <TutorialOverlay />
       <GuideModal />
+      <HeroesModal />
     </GameProvider>
   );
 }
