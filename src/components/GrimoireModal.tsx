@@ -19,14 +19,18 @@ export const GrimoireModal: React.FC<GrimoireModalProps> = ({ open, onClose }) =
   return createPortal(
     <div
       style={{ position: 'fixed', inset: 0, zIndex: 9998 }}
-      className="bg-black/65 backdrop-blur-xs flex items-center justify-center p-4"
+      className="bg-black/65 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4"
+      onClick={onClose}
     >
-      <div className="parchment-panel sumi-brush-frame max-w-4xl w-full max-h-[84vh] flex flex-col p-6 animate-card-slide">
-        <div className="flex items-center justify-between border-b-2 border-[#1A1917] pb-3 mb-4 shrink-0">
-          <div className="flex items-center gap-3">
-            <BookOpen className="w-6 h-6 text-[#C81D25]" />
-            <div>
-              <h2 className="font-display text-2xl font-bold text-[#161616]">
+      <div
+        className="parchment-panel sumi-brush-frame max-h-[88dvh] w-[94vw] max-w-3xl flex flex-col overflow-hidden animate-card-slide"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="shrink-0 flex items-center justify-between border-b-2 border-[#1A1917] px-3 py-3 sm:px-5 sm:py-4">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <BookOpen className="w-5 h-5 sm:w-6 sm:h-6 text-[#C81D25] shrink-0" />
+            <div className="min-w-0">
+              <h2 className="font-display text-lg sm:text-2xl font-bold text-[#161616] leading-tight">
                 Grimoire des Combinaisons
               </h2>
               <p className="text-sm text-[#292524]">
@@ -38,13 +42,14 @@ export const GrimoireModal: React.FC<GrimoireModalProps> = ({ open, onClose }) =
           <button
             type="button"
             onClick={onClose}
-            className="p-2 border-2 border-[#1A1917] bg-[#F4EFE6] hover:bg-[#C81D25] hover:text-[#FAF8F5] cursor-pointer"
+            className="min-h-[40px] min-w-[40px] flex items-center justify-center border-2 border-[#1A1917] bg-[#F4EFE6] hover:bg-[#C81D25] hover:text-[#FAF8F5] cursor-pointer shrink-0"
+            aria-label="Fermer le Grimoire"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 overflow-y-auto pr-1">
+        <div className="flex-1 overflow-y-auto overscroll-contain p-3 sm:p-5 grid grid-cols-1 md:grid-cols-2 gap-3">
           {CODEX_RECIPES.map((recipe) => {
             const unlocked = discoveredSet.has(recipe.id);
             return (
@@ -97,6 +102,16 @@ export const GrimoireModal: React.FC<GrimoireModalProps> = ({ open, onClose }) =
               </div>
             );
           })}
+        </div>
+
+        <div className="shrink-0 border-t-2 border-[#1A1917] bg-[#EFE8D8] px-3 py-2.5 sm:px-5 flex justify-end">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-5 py-2 bg-[#161616] text-[#FAF8F5] text-sm font-display font-bold hover:bg-[#C81D25] cursor-pointer"
+          >
+            Fermer le Grimoire
+          </button>
         </div>
       </div>
     </div>,

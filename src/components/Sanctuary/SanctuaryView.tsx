@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   ACTS,
   BUILDINGS,
@@ -18,6 +18,7 @@ import {
   ChevronDown,
   ChevronUp,
   Compass,
+  Crosshair,
   Eye,
   HelpCircle,
   Lock,
@@ -27,6 +28,8 @@ import {
   Swords,
   Trash2,
   X,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 
 const DOCK_TABS: { id: BuildingCategory; label: string }[] = [
@@ -71,6 +74,11 @@ export const SanctuaryView: React.FC = () => {
 
   const [sideDrawer, setSideDrawer] = useState<'none' | 'expedition' | 'relics' | 'workshop'>('none');
   const [selectedActId, setSelectedActId] = useState<number>(1);
+  const cameraApiRef = useRef<{
+    zoomIn: () => void;
+    zoomOut: () => void;
+    recenter: () => void;
+  } | null>(null);
 
   const hasWorkshop = sanctuary.buildings.some((b) => b.buildingId === 'print_workshop');
 
@@ -135,18 +143,117 @@ export const SanctuaryView: React.FC = () => {
           selectedBuildingId={selectedBuildingId}
           onTileClick={handleTileClick}
           onHarvestBubble={harvestBuildingBonus}
+          cameraApiRef={cameraApiRef}
           onHoverPreviewChange={setHoverPreview}
         />
 
-        {/* TOP-LEFT FLOATING SANCTUARY HUD */}
-        <div className="absolute top-3 left-3 z-20 flex flex-wrap items-center gap-2 max-w-[68%] sm:max-w-none">
-          <div className="parchment-panel px-2.5 sm:px-3.5 py-1.5 sm:py-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm font-mono-stats text-[#161616]">
+        {/* === MOBILE TOP OVERLAY BAR (< md) — ZERO COLLISION === */}
+        <div className="md:hidden absolute top-0 inset-x-0 z-20 flex justify-between items-start gap-2 w-full px-2 pt-2 pointer-events-none">
+          {/* Left: Compact City Size + Expand */}
+          <div className="pointer-events-auto flex flex-col items-start gap-1">
+            <div className="parchment-panel px-2 py-1 text-xs font-mono-stats font-bold text-[#161616] whitespace-nowrap">
+              Cité {sanctuary.gridSize}×{sanctuary.gridSize}
+            </div>
+            {sanctuary.gridSize < 12 && (
+              <button
+                type="button"
+                onClick={expandGrid}
+                disabled={
+                  sanctuary.resources.blankScrolls < 1 ||
+                  (sanctuary.scribeLevel < 5 && sanctuary.gridSize >= 8)
+                }
+                className={`px-2 py-1 text-xs font-display font-bold border border-[#1A1917] flex items-center gap-1 whitespace-nowrap ${
+                  sanctuary.resources.blankScrolls >= 1 &&
+                  (sanctuary.scribeLevel >= 5 || sanctuary.gridSize < 8)
+                    ? 'bg-[#161616] text-[#FAF8F5] cursor-pointer'
+                    : 'bg-[#EAE2D3] text-[#292524] opacity-75 cursor-not-allowed'
+                }`}
+                title="Agrandir la cité (1 Parchemin)"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Agrandir
+              </button>
+            )}
+          </div>
+
+          {/* Right: Main Expedition CTA + Single Horizontal Icon Row (Zoom / Relics / Workshop) */}
+          <div className="pointer-events-auto flex flex-col items-end gap-1">
+            <button
+              type="button"
+              onClick={() => {
+                if (sanctuary.tutorialStep === 3) {
+                  startExpedition(1);
+                  return;
+                }
+                setSideDrawer(sideDrawer === 'expedition' ? 'none' : 'expedition');
+              }}
+              className={`px-2.5 py-1.5 hanko-seal font-display font-bold text-xs uppercase tracking-wide flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                sanctuary.tutorialStep === 3 ? 'tutorial-pulse' : ''
+              }`}
+            >
+              <Swords className="w-4 h-4" />
+              Ouvrir le Rouleau
+            </button>
+
+            <div className="flex items-center gap-1 bg-[#EFE8D8]/95 border border-[#161616]/35 p-0.5 text-[#161616] shadow-sm">
+              <button
+                type="button"
+                onClick={() => cameraApiRef.current?.zoomOut()}
+                className="w-8 h-8 flex items-center justify-center hover:bg-[#F4EFE6] cursor-pointer"
+                title="Dézoomer"
+              >
+                <ZoomOut className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => cameraApiRef.current?.zoomIn()}
+                className="w-8 h-8 flex items-center justify-center hover:bg-[#F4EFE6] cursor-pointer"
+                title="Zoomer"
+              >
+                <ZoomIn className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => cameraApiRef.current?.recenter()}
+                className="w-8 h-8 flex items-center justify-center hover:bg-[#F4EFE6] cursor-pointer"
+                title="Recentrer"
+              >
+                <Crosshair className="w-4 h-4" />
+              </button>
+              <span className="w-px h-5 bg-[#161616]/25" />
+              <button
+                type="button"
+                onClick={() => setSideDrawer(sideDrawer === 'relics' ? 'none' : 'relics')}
+                className={`w-8 h-8 flex items-center justify-center cursor-pointer ${
+                  sideDrawer === 'relics' ? 'bg-[#161616] text-[#FAF8F5]' : 'hover:bg-[#F4EFE6]'
+                }`}
+                title={`Autel des Reliques (${sanctuary.unlockedRelics.length}/${RELIC_ORDER.length})`}
+              >
+                <Award className="w-4 h-4 text-[#C81D25]" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setSideDrawer(sideDrawer === 'workshop' ? 'none' : 'workshop')}
+                className={`w-8 h-8 flex items-center justify-center cursor-pointer ${
+                  sideDrawer === 'workshop' ? 'bg-[#161616] text-[#FAF8F5]' : 'hover:bg-[#F4EFE6]'
+                }`}
+                title="Atelier d’Estampes"
+              >
+                <Sparkles className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* === DESKTOP TOP-LEFT FLOATING SANCTUARY HUD (>= md) === */}
+        <div className="hidden md:flex absolute top-3 left-3 z-20 flex-wrap items-center gap-2">
+          <div className="parchment-panel px-3.5 py-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm font-mono-stats text-[#161616]">
             <span className="font-bold">
               Cité {sanctuary.gridSize}×{sanctuary.gridSize}
             </span>
             <span className="font-bold">+{bonuses.pureInkPerSec.toFixed(1)} 墨/s</span>
             <span className="font-bold">+{bonuses.cedarWoodPerSec.toFixed(1)} 杉/s</span>
-            <span className="font-bold hidden sm:inline">Porte {500 + bonuses.sanctuaryGateHpBonus} PV</span>
+            <span className="font-bold">Porte {500 + bonuses.sanctuaryGateHpBonus} PV</span>
             {bonuses.vermilionSealsPerSec > 0 && (
               <span className="font-bold text-[#C81D25]">
                 +{bonuses.vermilionSealsPerSec.toFixed(2)} 印/s
@@ -158,7 +265,7 @@ export const SanctuaryView: React.FC = () => {
               </span>
             )}
             {bonuses.scrollFragmentsPerSec > 0 && (
-              <span className="font-bold text-[#292524] hidden md:inline">
+              <span className="font-bold text-[#292524]">
                 Parchemin {Math.floor(sanctuary.scrollFragments)}/100
               </span>
             )}
@@ -186,8 +293,8 @@ export const SanctuaryView: React.FC = () => {
           )}
         </div>
 
-        {/* TOP-RIGHT ACTION BUTTONS */}
-        <div className="absolute top-16 right-3 z-20 flex flex-col gap-1.5 sm:gap-2">
+        {/* === DESKTOP TOP-RIGHT ACTION BUTTONS (>= md) === */}
+        <div className="hidden md:flex absolute top-16 right-3 z-20 flex-col gap-2">
           <button
             type="button"
             onClick={() => {
@@ -197,7 +304,7 @@ export const SanctuaryView: React.FC = () => {
               }
               setSideDrawer(sideDrawer === 'expedition' ? 'none' : 'expedition');
             }}
-            className={`px-3 sm:px-4 py-2 sm:py-2.5 hanko-seal font-display font-bold text-sm sm:text-base uppercase tracking-wide flex items-center gap-2 cursor-pointer hover:brightness-110 ${
+            className={`px-4 py-2.5 hanko-seal font-display font-bold text-base uppercase tracking-wide flex items-center gap-2 cursor-pointer hover:brightness-110 ${
               sanctuary.tutorialStep === 3 ? 'tutorial-pulse' : ''
             }`}
           >
@@ -208,7 +315,7 @@ export const SanctuaryView: React.FC = () => {
           <button
             type="button"
             onClick={() => setSideDrawer(sideDrawer === 'relics' ? 'none' : 'relics')}
-            className="px-3 sm:px-4 py-2 parchment-panel font-display font-bold text-sm text-[#161616] flex items-center gap-2 cursor-pointer hover:bg-[#F4EFE6]"
+            className="px-4 py-2 parchment-panel font-display font-bold text-sm text-[#161616] flex items-center gap-2 cursor-pointer hover:bg-[#F4EFE6]"
           >
             <Award className="w-4 h-4 text-[#C81D25]" />
             Reliques ({sanctuary.unlockedRelics.length}/{RELIC_ORDER.length})
@@ -217,7 +324,7 @@ export const SanctuaryView: React.FC = () => {
           <button
             type="button"
             onClick={() => setSideDrawer(sideDrawer === 'workshop' ? 'none' : 'workshop')}
-            className="px-3 sm:px-4 py-2 parchment-panel font-display font-bold text-sm text-[#161616] flex items-center gap-2 cursor-pointer hover:bg-[#F4EFE6]"
+            className="px-4 py-2 parchment-panel font-display font-bold text-sm text-[#161616] flex items-center gap-2 cursor-pointer hover:bg-[#F4EFE6]"
           >
             <Sparkles className="w-4 h-4 text-[#161616]" />
             Atelier d’Estampes
@@ -342,229 +449,253 @@ export const SanctuaryView: React.FC = () => {
           </div>
         )}
 
-        {/* FLOATING SIDE DRAWER (Bottom-sheet on mobile, floating panel on desktop) */}
+        {/* FLOATING SIDE DRAWER (Scrollable Modal Sheet on mobile with pinned header/footer, floating panel on desktop) */}
         {sideDrawer !== 'none' && (
-          <div className="fixed inset-x-0 bottom-0 z-50 max-h-[72vh] md:absolute md:inset-auto md:top-16 md:right-60 md:z-30 parchment-panel sumi-brush-frame p-4 md:w-[420px] md:max-h-[430px] overflow-y-auto animate-card-slide text-[#161616]">
-            {sideDrawer === 'expedition' && (
-              <div>
-                <div className="flex items-center justify-between border-b border-[#1A1917] pb-2 mb-3">
-                  <h3 className="font-display text-lg font-bold uppercase flex items-center gap-2">
-                    <Compass className="w-5 h-5 text-[#C81D25]" />
-                    Choisir un Acte ({ACTS.length})
-                  </h3>
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => openGuide('combat')}
-                      className="p-1 text-[#292524] hover:text-[#C81D25] cursor-pointer"
-                      title="Aide sur le combat et les Actes"
-                    >
-                      <HelpCircle className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setSideDrawer('none')}
-                      className="p-1 text-[#161616] hover:text-[#C81D25] cursor-pointer"
-                      aria-label="Fermer"
-                    >
-                      <X className="w-5 h-5" />
-                    </button>
-                  </div>
-                </div>
-                <div className="space-y-2 mb-4">
-                  {ACTS.map((act) => {
-                    const actUnlocked =
-                      act.id <= sanctuary.highestActUnlocked && act.minLevel <= sanctuary.scribeLevel;
-                    const needsLevel = act.minLevel > sanctuary.scribeLevel;
-                    return (
+          <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-2 md:bg-transparent md:pointer-events-none md:inset-auto md:absolute md:top-16 md:right-60 md:z-30 md:p-0">
+            <div className="pointer-events-auto parchment-panel sumi-brush-frame max-h-[88dvh] w-[94vw] max-w-2xl md:w-[420px] md:max-h-[450px] flex flex-col overflow-hidden animate-card-slide text-[#161616]">
+              {sideDrawer === 'expedition' && (
+                <>
+                  <div className="shrink-0 flex items-center justify-between border-b border-[#1A1917] px-3 py-2.5 sm:px-4 sm:py-3">
+                    <h3 className="font-display text-lg sm:text-xl font-bold uppercase flex items-center gap-2">
+                      <Compass className="w-5 h-5 text-[#C81D25]" />
+                      Choisir un Acte ({ACTS.length})
+                    </h3>
+                    <div className="flex items-center gap-1">
                       <button
-                        key={act.id}
                         type="button"
-                        disabled={!actUnlocked}
-                        onClick={() => setSelectedActId(act.id)}
-                        className={`w-full text-left p-3 border-2 text-sm transition-all ${
-                          !actUnlocked
-                            ? 'bg-[#EAE2D3] border-[#1A1917]/40 text-[#292524] opacity-65 cursor-not-allowed'
-                            : selectedActId === act.id
-                            ? 'bg-[#F4EFE6] border-[#C81D25] cursor-pointer'
-                            : 'bg-[#F4EFE6] border-[#1A1917] hover:border-[#C81D25] cursor-pointer'
-                        }`}
+                        onClick={() => openGuide('combat')}
+                        className="min-h-[36px] min-w-[36px] flex items-center justify-center text-[#292524] hover:text-[#C81D25] cursor-pointer"
+                        title="Aide sur le combat et les Actes"
                       >
-                        <div className="font-display font-bold text-base flex items-center justify-between gap-2 text-[#161616]">
-                          <span>
-                            {act.kanji} {act.name}
-                          </span>
-                          {!actUnlocked && (
-                            <span className="inline-flex items-center gap-1 text-xs font-mono-stats bg-[#161616] text-[#FAF8F5] px-1.5 py-0.5 shrink-0">
-                              <Lock className="w-3 h-3" />
-                              {needsLevel ? `Niv. ${act.minLevel}+` : `Acte ${act.id - 1}`}
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-sm text-[#292524] mt-0.5">{act.subtitle}</p>
-                        <div className="text-sm font-mono-stats text-[#161616] font-bold mt-1 flex flex-wrap items-center justify-between gap-1">
-                          <span>Relique : {RELICS[act.relicReward].name}</span>
-                          {bonuses.bossWavePreviewUnlocked && (
-                            <span className="inline-flex items-center gap-1 text-[#C81D25]">
-                              <Eye className="w-3.5 h-3.5" />
-                              Boss : {act.bossName}
-                            </span>
-                          )}
-                        </div>
+                        <HelpCircle className="w-4 h-4" />
                       </button>
-                    );
-                  })}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => startExpedition(selectedActId)}
-                  className="w-full py-3 hanko-seal font-display font-bold text-base uppercase tracking-wider cursor-pointer"
-                >
-                  Lancer l’Expédition
-                </button>
-              </div>
-            )}
-
-            {sideDrawer === 'relics' && (
-              <div>
-                <div className="flex items-center justify-between border-b border-[#1A1917] pb-2 mb-3">
-                  <h3 className="font-display text-lg font-bold uppercase flex items-center gap-2">
-                    <Award className="w-5 h-5 text-[#C81D25]" />
-                    Autel des Reliques
-                  </h3>
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => openGuide('synergies')}
-                      className="p-1 text-[#292524] hover:text-[#C81D25] cursor-pointer"
-                      title="Guide des Synergies & Reliques"
-                    >
-                      <HelpCircle className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setSideDrawer('none')}
-                      className="p-1 text-[#161616] hover:text-[#C81D25] cursor-pointer"
-                      aria-label="Fermer"
-                    >
-                      <X className="w-5 h-5" />
-                    </button>
-                  </div>
-                </div>
-                <div className="space-y-2.5">
-                  {RELIC_ORDER.map((rId) => {
-                    const relic = RELICS[rId];
-                    const owned = sanctuary.unlockedRelics.includes(rId);
-                    return (
-                      <div
-                        key={rId}
-                        className={`p-3 border-2 ${
-                          owned
-                            ? 'bg-[#F4EFE6] border-[#1A1917]'
-                            : 'bg-[#EAE2D3] border-[#1A1917]/50 opacity-75'
-                        }`}
+                      <button
+                        type="button"
+                        onClick={() => setSideDrawer('none')}
+                        className="min-h-[36px] min-w-[36px] flex items-center justify-center text-[#161616] hover:text-[#C81D25] cursor-pointer"
+                        aria-label="Fermer"
                       >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-display font-bold text-base text-[#161616]">
-                            {relic.kanji} {relic.name}
-                          </span>
-                          <span
-                            className={`text-sm font-mono-stats px-2 py-0.5 font-bold shrink-0 ${
-                              owned ? 'bg-[#C81D25] text-[#FAF8F5]' : 'bg-[#161616] text-[#FAF8F5]'
-                            }`}
-                          >
-                            {owned ? relic.shortBonus : `Boss Acte ${relic.actId}`}
-                          </span>
-                        </div>
-                        <p className="text-sm text-[#292524] mt-1">{relic.description}</p>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {sideDrawer === 'workshop' && (
-              <div>
-                <div className="flex items-center justify-between border-b border-[#1A1917] pb-2 mb-3">
-                  <h3 className="font-display text-lg font-bold uppercase">
-                    Atelier d’Estampes
-                  </h3>
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => openGuide('economy')}
-                      className="p-1 text-[#292524] hover:text-[#C81D25] cursor-pointer"
-                      title="Guide des Sceaux & Estampes"
-                    >
-                      <HelpCircle className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setSideDrawer('none')}
-                      className="p-1 text-[#161616] hover:text-[#C81D25] cursor-pointer"
-                      aria-label="Fermer"
-                    >
-                      <X className="w-5 h-5" />
-                    </button>
+                        <X className="w-5 h-5" />
+                      </button>
+                    </div>
                   </div>
-                </div>
-                {!hasWorkshop ? (
-                  <p className="text-sm text-[#292524]">
-                    Débloquez (Niv. 4) et construisez un <strong>Atelier d’Estampes</strong> pour
-                    graver et améliorer définitivement vos lignées de cartes.
-                  </p>
-                ) : (
-                  <div className="space-y-2.5">
-                    {UPGRADEABLE_FAMILIES.map((fam) => {
-                      const locked = fam.unlockLevel > sanctuary.scribeLevel;
-                      const rank = sanctuary.cardRanks[fam.family] ?? 1;
-                      const cost = getUpgradeCost(fam.family);
-                      const affordable = canAfford(cost);
+                  <div className="flex-1 overflow-y-auto overscroll-contain p-3 sm:p-4 space-y-2">
+                    {ACTS.map((act) => {
+                      const actUnlocked =
+                        act.id <= sanctuary.highestActUnlocked && act.minLevel <= sanctuary.scribeLevel;
+                      const needsLevel = act.minLevel > sanctuary.scribeLevel;
                       return (
-                        <div
-                          key={fam.family}
-                          className={`p-3 border-2 bg-[#F4EFE6] border-[#1A1917] ${
-                            locked ? 'opacity-60' : ''
+                        <button
+                          key={act.id}
+                          type="button"
+                          disabled={!actUnlocked}
+                          onClick={() => setSelectedActId(act.id)}
+                          className={`w-full text-left p-3 border-2 text-sm transition-all ${
+                            !actUnlocked
+                              ? 'bg-[#EAE2D3] border-[#1A1917]/40 text-[#292524] opacity-65 cursor-not-allowed'
+                              : selectedActId === act.id
+                              ? 'bg-[#F4EFE6] border-[#C81D25] cursor-pointer'
+                              : 'bg-[#F4EFE6] border-[#1A1917] hover:border-[#C81D25] cursor-pointer'
                           }`}
                         >
-                          <div className="flex items-center justify-between font-display font-bold text-base">
+                          <div className="font-display font-bold text-base flex items-center justify-between gap-2 text-[#161616]">
                             <span>
-                              {fam.kanji} {fam.label}
+                              {act.kanji} {act.name}
                             </span>
-                            <span className="font-mono-stats text-[#C81D25]">
-                              {locked ? `Niv. ${fam.unlockLevel}` : `Rang ${rank}`}
-                            </span>
+                            {!actUnlocked && (
+                              <span className="inline-flex items-center gap-1 text-xs font-mono-stats bg-[#161616] text-[#FAF8F5] px-1.5 py-0.5 shrink-0">
+                                <Lock className="w-3 h-3" />
+                                {needsLevel ? `Niv. ${act.minLevel}+` : `Acte ${act.id - 1}`}
+                              </span>
+                            )}
                           </div>
-                          <p className="text-sm text-[#292524] mt-0.5">{fam.description}</p>
-                          {!locked && (
-                            <button
-                              type="button"
-                              onClick={() => upgradeCardFamily(fam.family)}
-                              disabled={!affordable}
-                              className={`mt-2 w-full py-1.5 border border-[#1A1917] font-mono-stats text-sm font-bold ${
-                                affordable
-                                  ? 'bg-[#161616] text-[#FAF8F5] hover:bg-[#C81D25] cursor-pointer'
-                                  : 'bg-[#EAE2D3] text-[#292524] opacity-65 cursor-not-allowed'
+                          <p className="text-sm text-[#292524] mt-0.5">{act.subtitle}</p>
+                          <div className="text-sm font-mono-stats text-[#161616] font-bold mt-1 flex flex-wrap items-center justify-between gap-1">
+                            <span>Relique : {RELICS[act.relicReward].name}</span>
+                            {bonuses.bossWavePreviewUnlocked && (
+                              <span className="inline-flex items-center gap-1 text-[#C81D25]">
+                                <Eye className="w-3.5 h-3.5" />
+                                Boss : {act.bossName}
+                              </span>
+                            )}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="shrink-0 border-t border-[#1A1917] bg-[#EFE8D8] p-3 sm:p-4">
+                    <button
+                      type="button"
+                      onClick={() => startExpedition(selectedActId)}
+                      className="w-full py-2.5 sm:py-3 hanko-seal font-display font-bold text-base uppercase tracking-wider cursor-pointer"
+                    >
+                      Lancer l’Expédition
+                    </button>
+                  </div>
+                </>
+              )}
+
+              {sideDrawer === 'relics' && (
+                <>
+                  <div className="shrink-0 flex items-center justify-between border-b border-[#1A1917] px-3 py-2.5 sm:px-4 sm:py-3">
+                    <h3 className="font-display text-lg sm:text-xl font-bold uppercase flex items-center gap-2">
+                      <Award className="w-5 h-5 text-[#C81D25]" />
+                      Autel des Reliques
+                    </h3>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => openGuide('synergies')}
+                        className="min-h-[36px] min-w-[36px] flex items-center justify-center text-[#292524] hover:text-[#C81D25] cursor-pointer"
+                        title="Guide des Synergies & Reliques"
+                      >
+                        <HelpCircle className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSideDrawer('none')}
+                        className="min-h-[36px] min-w-[36px] flex items-center justify-center text-[#161616] hover:text-[#C81D25] cursor-pointer"
+                        aria-label="Fermer"
+                      >
+                        <X className="w-5 h-5" />
+                      </button>
+                    </div>
+                  </div>
+                  <div className="flex-1 overflow-y-auto overscroll-contain p-3 sm:p-4 space-y-2.5">
+                    {RELIC_ORDER.map((rId) => {
+                      const relic = RELICS[rId];
+                      const owned = sanctuary.unlockedRelics.includes(rId);
+                      return (
+                        <div
+                          key={rId}
+                          className={`p-3 border-2 ${
+                            owned
+                              ? 'bg-[#F4EFE6] border-[#1A1917]'
+                              : 'bg-[#EAE2D3] border-[#1A1917]/50 opacity-75'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-display font-bold text-base text-[#161616]">
+                              {relic.kanji} {relic.name}
+                            </span>
+                            <span
+                              className={`text-sm font-mono-stats px-2 py-0.5 font-bold shrink-0 ${
+                                owned ? 'bg-[#C81D25] text-[#FAF8F5]' : 'bg-[#161616] text-[#FAF8F5]'
                               }`}
                             >
-                              Graver Rang {rank + 1} ({cost.pureInk}墨 · {cost.cedarWood}杉 ·{' '}
-                              {cost.vermilionSeals}印)
-                            </button>
-                          )}
+                              {owned ? relic.shortBonus : `Boss Acte ${relic.actId}`}
+                            </span>
+                          </div>
+                          <p className="text-sm text-[#292524] mt-1">{relic.description}</p>
                         </div>
                       );
                     })}
                   </div>
-                )}
-              </div>
-            )}
+                  <div className="shrink-0 border-t border-[#1A1917] bg-[#EFE8D8] px-3 py-2 sm:hidden flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => setSideDrawer('none')}
+                      className="px-4 py-1.5 bg-[#161616] text-[#FAF8F5] text-sm font-display font-bold"
+                    >
+                      Fermer
+                    </button>
+                  </div>
+                </>
+              )}
+
+              {sideDrawer === 'workshop' && (
+                <>
+                  <div className="shrink-0 flex items-center justify-between border-b border-[#1A1917] px-3 py-2.5 sm:px-4 sm:py-3">
+                    <h3 className="font-display text-lg sm:text-xl font-bold uppercase">
+                      Atelier d’Estampes
+                    </h3>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => openGuide('economy')}
+                        className="min-h-[36px] min-w-[36px] flex items-center justify-center text-[#292524] hover:text-[#C81D25] cursor-pointer"
+                        title="Guide des Sceaux & Estampes"
+                      >
+                        <HelpCircle className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSideDrawer('none')}
+                        className="min-h-[36px] min-w-[36px] flex items-center justify-center text-[#161616] hover:text-[#C81D25] cursor-pointer"
+                        aria-label="Fermer"
+                      >
+                        <X className="w-5 h-5" />
+                      </button>
+                    </div>
+                  </div>
+                  <div className="flex-1 overflow-y-auto overscroll-contain p-3 sm:p-4">
+                    {!hasWorkshop ? (
+                      <p className="text-sm text-[#292524]">
+                        Débloquez (Niv. 4) et construisez un <strong>Atelier d’Estampes</strong> pour
+                        graver et améliorer définitivement vos lignées de cartes.
+                      </p>
+                    ) : (
+                      <div className="space-y-2.5">
+                        {UPGRADEABLE_FAMILIES.map((fam) => {
+                          const locked = fam.unlockLevel > sanctuary.scribeLevel;
+                          const rank = sanctuary.cardRanks[fam.family] ?? 1;
+                          const cost = getUpgradeCost(fam.family);
+                          const affordable = canAfford(cost);
+                          return (
+                            <div
+                              key={fam.family}
+                              className={`p-3 border-2 bg-[#F4EFE6] border-[#1A1917] ${
+                                locked ? 'opacity-60' : ''
+                              }`}
+                            >
+                              <div className="flex items-center justify-between font-display font-bold text-base">
+                                <span>
+                                  {fam.kanji} {fam.label}
+                                </span>
+                                <span className="font-mono-stats text-[#C81D25]">
+                                  {locked ? `Niv. ${fam.unlockLevel}` : `Rang ${rank}`}
+                                </span>
+                              </div>
+                              <p className="text-sm text-[#292524] mt-0.5">{fam.description}</p>
+                              {!locked && (
+                                <button
+                                  type="button"
+                                  onClick={() => upgradeCardFamily(fam.family)}
+                                  disabled={!affordable}
+                                  className={`mt-2 w-full py-1.5 border border-[#1A1917] font-mono-stats text-sm font-bold ${
+                                    affordable
+                                      ? 'bg-[#161616] text-[#FAF8F5] hover:bg-[#C81D25] cursor-pointer'
+                                      : 'bg-[#EAE2D3] text-[#292524] opacity-65 cursor-not-allowed'
+                                  }`}
+                                >
+                                  Graver Rang {rank + 1} ({cost.pureInk}墨 · {cost.cedarWood}杉 ·{' '}
+                                  {cost.vermilionSeals}印)
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                  <div className="shrink-0 border-t border-[#1A1917] bg-[#EFE8D8] px-3 py-2 sm:hidden flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => setSideDrawer('none')}
+                      className="px-4 py-1.5 bg-[#161616] text-[#FAF8F5] text-sm font-display font-bold"
+                    >
+                      Fermer
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
           </div>
         )}
       </div>
 
-      {/* PERMANENT FIXED-HEIGHT INFO BAR (h-12 / 48px) — ZERO LAYOUT SHIFT */}
-      <div className="h-12 shrink-0 parchment-panel px-4 flex items-center justify-between gap-4 text-sm text-[#161616] overflow-hidden">
+      {/* PERMANENT FIXED-HEIGHT INFO BAR (Desktop >= md, hidden on mobile to maximize isometric canvas) */}
+      <div className="hidden md:flex h-12 shrink-0 parchment-panel px-4 items-center justify-between gap-4 text-sm text-[#161616] overflow-hidden">
         {activeTooltipDef ? (
           <>
             <div className="line-clamp-2 leading-tight">
@@ -584,10 +715,14 @@ export const SanctuaryView: React.FC = () => {
         )}
       </div>
 
-      {/* CLASH-OF-CLANS RETRACTABLE BOTTOM BUILD DOCK */}
-      <section className="parchment-panel sumi-brush-frame p-3 shrink-0">
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-          <div className="flex flex-wrap items-center gap-1.5">
+      {/* CLASH-OF-CLANS RETRACTABLE BOTTOM BUILD DOCK (h-36 on mobile when open, zero clipping, no vertical scroll) */}
+      <section
+        className={`parchment-panel sumi-brush-frame p-2 sm:p-3 shrink-0 flex flex-col ${
+          dockOpen ? 'h-36 sm:h-auto' : ''
+        }`}
+      >
+        <div className="flex items-center justify-between gap-2 mb-1.5 sm:mb-2 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-1.5 overflow-x-auto no-scrollbar min-w-0 flex-1 pr-2">
             {DOCK_TABS.map((tab) => {
               const highlightTab =
                 (sanctuary.tutorialStep === 1 && tab.id === 'production') ||
@@ -600,7 +735,7 @@ export const SanctuaryView: React.FC = () => {
                     setDockTab(tab.id);
                     setDockOpen(true);
                   }}
-                  className={`px-4 py-1.5 text-sm font-display font-bold border-2 border-[#1A1917] cursor-pointer transition-colors ${
+                  className={`px-2 sm:px-4 py-1 sm:py-1.5 text-xs sm:text-sm font-display font-bold border-2 border-[#1A1917] cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
                     dockTab === tab.id
                       ? 'bg-[#161616] text-[#FAF8F5]'
                       : 'bg-[#F4EFE6] text-[#161616] hover:bg-[#EAE2D3]'
@@ -615,15 +750,16 @@ export const SanctuaryView: React.FC = () => {
           <button
             type="button"
             onClick={() => setDockOpen(!dockOpen)}
-            className="px-3 py-1.5 text-sm font-display font-bold border-2 border-[#1A1917] bg-[#F4EFE6] text-[#161616] hover:bg-[#161616] hover:text-[#FAF8F5] flex items-center gap-1 cursor-pointer"
+            className="px-2 sm:px-3 py-1 sm:py-1.5 text-xs sm:text-sm font-display font-bold border-2 border-[#1A1917] bg-[#F4EFE6] text-[#161616] hover:bg-[#161616] hover:text-[#FAF8F5] flex items-center gap-1 cursor-pointer shrink-0"
+            aria-label={dockOpen ? 'Réduire le dock' : 'Ouvrir le dock'}
           >
             {dockOpen ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
-            {dockOpen ? 'Réduire' : 'Construire'}
+            <span className="hidden sm:inline">{dockOpen ? 'Réduire' : 'Construire'}</span>
           </button>
         </div>
 
         {dockOpen && (
-          <div className="flex items-stretch gap-3 overflow-x-auto snap-x pb-1">
+          <div className="flex items-center gap-2 sm:gap-3 overflow-x-auto overflow-y-hidden no-scrollbar snap-x flex-1">
             {dockBuildings.map((bId) => {
               const def = BUILDINGS[bId];
               const locked = def.unlockLevel > sanctuary.scribeLevel;
@@ -644,7 +780,7 @@ export const SanctuaryView: React.FC = () => {
                     setMovingInstanceId(null);
                     setSelectedBuildId(isSelected ? null : bId);
                   }}
-                  className={`relative min-w-[225px] snap-start p-2.5 border flex items-center gap-3 text-left transition-colors shadow-[0_3px_12px_rgba(22,22,22,0.07)] ${
+                  className={`relative min-w-[168px] sm:min-w-[225px] h-24 sm:h-auto snap-start p-2 sm:p-2.5 border flex items-center gap-2 sm:gap-3 text-left transition-colors shadow-[0_3px_12px_rgba(22,22,22,0.07)] shrink-0 ${
                     locked
                       ? 'bg-[#EFE8D8] border-[#161616]/25 opacity-65 cursor-not-allowed grayscale'
                       : isSelected
@@ -654,20 +790,20 @@ export const SanctuaryView: React.FC = () => {
                     isTutorialTarget ? 'tutorial-pulse' : ''
                   }`}
                 >
-                  <div className="w-13 h-13 shrink-0 border border-[#161616]/30 bg-[#EFE8D8] p-1 flex items-center justify-center">
-                    <BuildingIllustration buildingId={bId} className="w-11 h-11" />
+                  <div className="w-11 h-11 sm:w-13 sm:h-13 shrink-0 border border-[#161616]/30 bg-[#EFE8D8] p-1 flex items-center justify-center">
+                    <BuildingIllustration buildingId={bId} className="w-9 h-9 sm:w-11 sm:h-11" />
                   </div>
-                  <div className="min-w-0 flex-1 text-[#161616]">
-                    <div className="font-display text-base font-bold line-clamp-2 leading-snug">
+                  <div className="min-w-0 flex-1 text-[#161616] flex flex-col justify-center">
+                    <div className="font-display text-xs sm:text-base font-bold line-clamp-2 leading-tight">
                       {def.name}
                     </div>
                     {locked ? (
-                      <div className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 bg-[#161616] text-[#FAF8F5] text-sm font-mono-stats font-bold">
-                        <Lock className="w-3.5 h-3.5" />
+                      <div className="mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 bg-[#161616] text-[#FAF8F5] text-xs sm:text-sm font-mono-stats font-bold w-fit">
+                        <Lock className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
                         Niv. {def.unlockLevel}
                       </div>
                     ) : (
-                      <div className="mt-1 flex flex-wrap items-center gap-2 font-mono-stats text-sm font-bold text-[#161616]">
+                      <div className="mt-0.5 sm:mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0 font-mono-stats text-xs sm:text-sm font-bold text-[#161616] leading-tight">
                         {def.cost.pureInk ? <span>{def.cost.pureInk}墨</span> : null}
                         {def.cost.cedarWood ? <span>{def.cost.cedarWood}杉</span> : null}
                         {def.cost.vermilionSeals ? (
@@ -676,7 +812,7 @@ export const SanctuaryView: React.FC = () => {
                       </div>
                     )}
                     {!locked && def.baseProduction && (
-                      <div className="text-sm font-mono-stats text-[#292524] font-bold">
+                      <div className="text-xs sm:text-sm font-mono-stats text-[#292524] font-bold leading-tight mt-0.5">
                         {def.baseProduction.pureInk ? `+${def.baseProduction.pureInk}墨/s` : ''}
                         {def.baseProduction.cedarWood && def.baseProduction.cedarWood > 0
                           ? ` +${def.baseProduction.cedarWood}杉/s`

@@ -27,6 +27,11 @@ interface IsoCanvasProps {
   selectedBuildingId: string | null;
   onTileClick: (row: number, col: number) => void;
   onHarvestBubble: (buildingId: BuildingId) => void;
+  cameraApiRef?: React.MutableRefObject<{
+    zoomIn: () => void;
+    zoomOut: () => void;
+    recenter: () => void;
+  } | null>;
   onHoverPreviewChange: (
     preview: {
       valid: boolean;
@@ -796,6 +801,7 @@ export const IsometricSanctuaryCanvas: React.FC<IsoCanvasProps> = ({
   selectedBuildingId,
   onTileClick,
   onHarvestBubble,
+  cameraApiRef,
   onHoverPreviewChange,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -819,10 +825,22 @@ export const IsometricSanctuaryCanvas: React.FC<IsoCanvasProps> = ({
   const renderedBubblesRef = useRef<HarvestBubble[]>([]);
 
   const [zoomDisplay, setZoomDisplay] = useState(95);
+  const hasAutoFittedRef = useRef(false);
+
+  const computeFitCamera = (w: number, h: number, gSize: number) => {
+    const fitZoomW = (w - 28) / (gSize * TILE_W);
+    const fitZoomH = (h - 70) / (gSize * TILE_H + 80);
+    const zoom = Math.max(0.45, Math.min(gSize > 8 ? 0.8 : 0.95, fitZoomW, fitZoomH));
+    const boardH = gSize * TILE_H * zoom;
+    const y = Math.max(48, Math.round((h - boardH) * 0.44));
+    return { x: 0, y, zoom };
+  };
 
   const recenter = () => {
-    camRef.current = { x: 0, y: Math.max(75, 160 - gridSize * 9), zoom: gridSize > 8 ? 0.8 : 0.95 };
-    setZoomDisplay(Math.round(camRef.current.zoom * 100));
+    const { w, h } = sizeRef.current;
+    const fitted = computeFitCamera(w, h, gridSize);
+    camRef.current = fitted;
+    setZoomDisplay(Math.round(fitted.zoom * 100));
   };
 
   const propsRef = useRef({
@@ -907,6 +925,12 @@ export const IsometricSanctuaryCanvas: React.FC<IsoCanvasProps> = ({
       sizeRef.current = { w, h, dpr };
       canvas.width = Math.round(w * dpr);
       canvas.height = Math.round(h * dpr);
+      if (!hasAutoFittedRef.current && w > 120 && h > 120) {
+        hasAutoFittedRef.current = true;
+        const fitted = computeFitCamera(w, h, propsRef.current.gridSize);
+        camRef.current = fitted;
+        setZoomDisplay(Math.round(fitted.zoom * 100));
+      }
     };
 
     syncCanvasMetrics();
@@ -1410,9 +1434,17 @@ export const IsometricSanctuaryCanvas: React.FC<IsoCanvasProps> = ({
   };
 
   const adjustZoom = (delta: number) => {
-    camRef.current.zoom = Math.max(0.6, Math.min(1.8, camRef.current.zoom + delta));
+    camRef.current.zoom = Math.max(0.45, Math.min(1.8, camRef.current.zoom + delta));
     setZoomDisplay(Math.round(camRef.current.zoom * 100));
   };
+
+  if (cameraApiRef) {
+    cameraApiRef.current = {
+      zoomIn: () => adjustZoom(0.15),
+      zoomOut: () => adjustZoom(-0.15),
+      recenter,
+    };
+  }
 
   return (
     <div
@@ -1436,8 +1468,8 @@ export const IsometricSanctuaryCanvas: React.FC<IsoCanvasProps> = ({
         className="w-full h-full block cursor-grab active:cursor-grabbing touch-none"
       />
 
-      {/* Camera Controls Overlay (44px touch targets) */}
-      <div className="absolute top-3 right-3 z-20 flex items-center gap-1 bg-[#EFE8D8]/95 border border-[#161616]/35 p-1 shadow-[0_4px_14px_rgba(22,22,22,0.08)] text-[#161616]">
+      {/* Desktop Camera Controls Overlay (>= md; on mobile these sit in the non-overlapping top bar) */}
+      <div className="hidden md:flex absolute top-3 right-3 z-20 items-center gap-1 bg-[#EFE8D8]/95 border border-[#161616]/35 p-1 shadow-[0_4px_14px_rgba(22,22,22,0.08)] text-[#161616]">
         <button
           type="button"
           onClick={() => adjustZoom(-0.15)}

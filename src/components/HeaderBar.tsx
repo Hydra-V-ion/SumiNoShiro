@@ -73,28 +73,101 @@ export const HeaderBar: React.FC = () => {
   return (
     <>
       <header className="washi-bg border-b border-[#161616]/30 shadow-[0_2px_12px_rgba(22,22,22,0.06)] z-40 w-full shrink-0">
-        <div className="w-full px-2.5 sm:px-5 py-1.5 sm:py-2 flex flex-wrap items-center justify-between gap-2">
+        {/* === MOBILE 2-ROW COMPACT HEADER (< md) === */}
+        <div className="md:hidden px-2.5 py-1.5 flex flex-col gap-1">
+          {/* Ligne 1 : Titre compact + Nav Sanctuaire/Expédition + Menu Burger */}
+          <div className="flex items-center justify-between gap-1.5">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <div className="hanko-seal w-7 h-7 flex items-center justify-center font-display text-base font-extrabold select-none shrink-0">
+                墨
+              </div>
+              <h1 className="font-display text-sm font-extrabold tracking-wide leading-none text-[#161616] truncate">
+                SUMI-NO-SHIRO
+              </h1>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <nav className="flex items-center border border-[#161616]/35 bg-[#EFE8D8]">
+                <button
+                  type="button"
+                  onClick={() => setMode('sanctuary')}
+                  className={`px-2 py-1 text-xs font-display font-bold uppercase flex items-center gap-1 cursor-pointer ${
+                    mode === 'sanctuary'
+                      ? 'bg-[#161616] text-[#FAF8F5]'
+                      : 'text-[#161616]'
+                  }`}
+                >
+                  <Shield className="w-3.5 h-3.5" />
+                  Cité
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (expedition.active) setMode('expedition');
+                    else startExpedition(sanctuary.highestActUnlocked);
+                  }}
+                  className={`px-2 py-1 text-xs font-display font-bold uppercase border-l border-[#161616]/35 flex items-center gap-1 cursor-pointer ${
+                    mode === 'expedition'
+                      ? 'bg-[#C81D25] text-[#FAF8F5]'
+                      : 'text-[#161616]'
+                  }`}
+                >
+                  <Swords className="w-3.5 h-3.5" />
+                  Combat
+                </button>
+              </nav>
+
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(true)}
+                className="min-h-[34px] min-w-[34px] flex items-center justify-center border border-[#161616]/35 bg-[#EFE8D8] text-[#161616] cursor-pointer"
+                aria-label="Menu"
+              >
+                <Menu className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          {/* Ligne 2 : Barre fine des ressources + XP sur une seule ligne */}
+          <div className="flex items-center justify-between gap-2 px-2 py-1 bg-[#EFE8D8] border border-[#161616]/30 font-mono-stats text-xs text-[#161616]">
+            <div className="flex items-center gap-2 overflow-x-auto">
+              <span title="Encre Pure"><strong>墨{Math.floor(sanctuary.resources.pureInk)}</strong></span>
+              <span title="Bois de Cèdre"><strong>杉{Math.floor(sanctuary.resources.cedarWood)}</strong></span>
+              <span title="Sceaux Vermillon"><strong className="text-[#C81D25]">印{sanctuary.resources.vermilionSeals}</strong></span>
+              <span title="Parchemins Vierges"><strong>巻{sanctuary.resources.blankScrolls}</strong></span>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <span className="font-display font-bold text-[#C81D25]">N.{sanctuary.scribeLevel}</span>
+              <div className="w-12 h-2 bg-[#F4EFE6] border border-[#1A1917] overflow-hidden">
+                <div className="h-full bg-[#161616] transition-all" style={{ width: `${xpPct}%` }} />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* === DESKTOP SINGLE-ROW HEADER (>= md) === */}
+        <div className="hidden md:flex w-full px-5 py-2 flex-wrap items-center justify-between gap-2.5">
           {/* Brand & Scribe Mastery Level */}
-          <div className="flex items-center gap-2 sm:gap-3">
-            <div className="hanko-seal w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center font-display text-xl sm:text-2xl font-extrabold select-none shrink-0">
+          <div className="flex items-center gap-3">
+            <div className="hanko-seal w-10 h-10 flex items-center justify-center font-display text-2xl font-extrabold select-none shrink-0">
               墨
             </div>
             <div>
-              <h1 className="font-display text-base sm:text-xl font-extrabold tracking-wider leading-none text-[#161616]">
+              <h1 className="font-display text-xl font-extrabold tracking-wider leading-none text-[#161616]">
                 SUMI-NO-SHIRO
               </h1>
-              <div className="flex items-center gap-1.5 sm:gap-2 mt-0.5 sm:mt-1">
+              <div className="flex items-center gap-2 mt-1">
                 <span className="text-sm font-display font-bold text-[#C81D25]">
                   Niv. {sanctuary.scribeLevel}
                   <span className="hidden lg:inline"> — {getScribeTitle(sanctuary.scribeLevel)}</span>
                 </span>
                 <div
-                  className="w-14 sm:w-20 h-2.5 bg-[#EAE2D3] border border-[#1A1917] overflow-hidden"
+                  className="w-20 h-2.5 bg-[#EAE2D3] border border-[#1A1917] overflow-hidden"
                   title={`XP : ${sanctuary.scribeXp} / ${xpNeeded}`}
                 >
                   <div className="h-full bg-[#161616] transition-all" style={{ width: `${xpPct}%` }} />
                 </div>
-                <span className="text-sm font-mono-stats text-[#161616] font-bold hidden sm:inline">
+                <span className="text-sm font-mono-stats text-[#161616] font-bold">
                   {sanctuary.scribeXp}/{xpNeeded}
                 </span>
               </div>
@@ -102,19 +175,19 @@ export const HeaderBar: React.FC = () => {
           </div>
 
           {/* Mode Navigation + Grimoire */}
-          <div className="flex items-center gap-1.5 sm:gap-2">
+          <div className="flex items-center gap-2">
             <nav className="flex items-center border border-[#161616]/35 bg-[#EFE8D8] shadow-[0_2px_8px_rgba(22,22,22,0.06)]">
               <button
                 type="button"
                 onClick={() => setMode('sanctuary')}
-                className={`px-2.5 sm:px-3.5 py-1.5 text-sm font-display font-bold uppercase flex items-center gap-1.5 cursor-pointer ${
+                className={`px-3.5 py-1.5 text-sm font-display font-bold uppercase flex items-center gap-1.5 cursor-pointer ${
                   mode === 'sanctuary'
                     ? 'bg-[#161616] text-[#FAF8F5]'
                     : 'text-[#161616] hover:bg-[#FAF6EE]'
                 }`}
               >
                 <Shield className="w-4 h-4" />
-                <span className="hidden sm:inline">Sanctuaire</span>
+                Sanctuaire
               </button>
               <button
                 type="button"
@@ -122,30 +195,30 @@ export const HeaderBar: React.FC = () => {
                   if (expedition.active) setMode('expedition');
                   else startExpedition(sanctuary.highestActUnlocked);
                 }}
-                className={`px-2.5 sm:px-3.5 py-1.5 text-sm font-display font-bold uppercase border-l border-[#161616]/35 flex items-center gap-1.5 cursor-pointer ${
+                className={`px-3.5 py-1.5 text-sm font-display font-bold uppercase border-l border-[#161616]/35 flex items-center gap-1.5 cursor-pointer ${
                   mode === 'expedition'
                     ? 'bg-[#C81D25] text-[#FAF8F5]'
                     : 'text-[#161616] hover:bg-[#FAF6EE]'
                 }`}
               >
                 <Swords className="w-4 h-4" />
-                <span className="hidden sm:inline">Expédition</span>
+                Expédition
               </button>
             </nav>
 
             <button
               type="button"
               onClick={() => setGrimoireOpen(true)}
-              className="hidden md:flex px-3 py-1.5 text-sm font-display font-bold border border-[#161616]/35 bg-[#FAF6EE] text-[#161616] hover:bg-[#161616] hover:text-[#FAF8F5] shadow-[0_2px_8px_rgba(22,22,22,0.06)] items-center gap-1.5 cursor-pointer"
+              className="flex px-3 py-1.5 text-sm font-display font-bold border border-[#161616]/35 bg-[#FAF6EE] text-[#161616] hover:bg-[#161616] hover:text-[#FAF8F5] shadow-[0_2px_8px_rgba(22,22,22,0.06)] items-center gap-1.5 cursor-pointer"
             >
               <BookOpen className="w-4 h-4 text-[#C81D25]" />
               Grimoire
             </button>
           </div>
 
-          {/* Resources + Desktop Controls + Mobile Burger */}
-          <div className="flex items-center gap-1.5 sm:gap-2">
-            <div className="flex items-center gap-2 sm:gap-3 px-2.5 sm:px-3.5 py-1 bg-[#EFE8D8] border border-[#161616]/35 shadow-[0_2px_8px_rgba(22,22,22,0.06)] font-mono-stats text-sm sm:text-lg text-[#161616]">
+          {/* Resources + Desktop Controls */}
+          <div className="flex items-center gap-2">
+            <div className="flex items-center gap-3 px-3.5 py-1 bg-[#EFE8D8] border border-[#161616]/35 shadow-[0_2px_8px_rgba(22,22,22,0.06)] font-mono-stats text-lg text-[#161616]">
               <span title="Encre Pure">
                 <strong>墨 {Math.floor(sanctuary.resources.pureInk)}</strong>
               </span>
@@ -157,15 +230,14 @@ export const HeaderBar: React.FC = () => {
               <span title="Sceaux Vermillon">
                 <strong className="text-[#C81D25]">印 {sanctuary.resources.vermilionSeals}</strong>
               </span>
-              <span className="text-[#292524] hidden sm:inline">|</span>
-              <span title="Parchemins Vierges" className="hidden sm:flex items-center gap-1">
+              <span className="text-[#292524]">|</span>
+              <span title="Parchemins Vierges" className="flex items-center gap-1">
                 <ScrollText className="w-4 h-4 text-[#161616]" />
                 <strong>{sanctuary.resources.blankScrolls}</strong>
               </span>
             </div>
 
-            {/* Desktop Audio / Scale / Guide / Reset */}
-            <div className="hidden md:flex items-center gap-2">
+            <div className="flex items-center gap-2">
               <div className="flex items-center gap-1 px-2 py-1 bg-[#EFE8D8] border border-[#161616]/35 text-[#161616]">
                 <button
                   type="button"
@@ -249,16 +321,6 @@ export const HeaderBar: React.FC = () => {
                 </button>
               )}
             </div>
-
-            {/* Mobile Burger Button */}
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen(true)}
-              className="md:hidden min-h-[40px] min-w-[40px] flex items-center justify-center border border-[#161616]/35 bg-[#EFE8D8] text-[#161616] cursor-pointer"
-              aria-label="Menu"
-            >
-              <Menu className="w-5 h-5" />
-            </button>
           </div>
         </div>
 

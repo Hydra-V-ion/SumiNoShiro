@@ -68,25 +68,25 @@ export const GuideModal: React.FC = () => {
       onClick={closeGuide}
     >
       <div
-        className="w-full max-w-4xl max-h-[90vh] bg-[#F4EFE6] border border-[#161616]/40 shadow-2xl flex flex-col overflow-hidden"
+        className="w-[94vw] max-w-3xl max-h-[88dvh] bg-[#F4EFE6] border border-[#161616]/40 shadow-2xl flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="bg-[#161616] text-[#F4EFE6] px-4 sm:px-6 py-3.5 flex items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
+        <div className="bg-[#161616] text-[#F4EFE6] px-3 sm:px-6 py-3 flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
             <BookOpen className="w-5 h-5 text-[#B47B2B] shrink-0" />
             <div className="min-w-0">
-              <h2 className="font-editorial text-lg sm:text-xl font-bold tracking-wider truncate">
+              <h2 className="font-editorial text-lg sm:text-2xl font-bold tracking-wider truncate">
                 MANUEL DU MAÎTRE-SCRIBE
               </h2>
               <p className="text-sm text-[#EAE2D3]">
-                Encyclopédie complète de Sumi-no-Shiro · Niv. {sanctuary.scribeLevel}
+                Encyclopédie · Niv. {sanctuary.scribeLevel}
               </p>
             </div>
           </div>
           <button
             onClick={closeGuide}
-            className="min-h-[40px] min-w-[40px] flex items-center justify-center border border-[#F4EFE6]/30 hover:bg-[#C81D25] transition-colors shrink-0"
+            className="min-h-[40px] min-w-[40px] flex items-center justify-center border border-[#F4EFE6]/30 hover:bg-[#C81D25] transition-colors shrink-0 cursor-pointer"
             aria-label="Fermer le manuel"
           >
             <X className="w-5 h-5" />
@@ -101,7 +101,7 @@ export const GuideModal: React.FC = () => {
               <button
                 key={t.id}
                 onClick={() => openGuide(t.id)}
-                className={`px-3.5 py-2 text-sm font-bold flex items-center gap-2 whitespace-nowrap border transition-colors ${
+                className={`px-3 py-1.5 text-sm font-bold flex items-center gap-1.5 whitespace-nowrap border transition-colors cursor-pointer ${
                   active
                     ? 'bg-[#161616] text-[#F4EFE6] border-[#161616]'
                     : 'bg-[#F4EFE6] text-[#161616] border-[#161616]/25 hover:bg-[#161616]/10'
@@ -115,7 +115,7 @@ export const GuideModal: React.FC = () => {
         </div>
 
         {/* Scrollable Body */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5 text-[#161616]">
+        <div className="flex-1 overflow-y-auto overscroll-contain p-3 sm:p-5 space-y-4 text-[#161616]">
           {/* TAB 1: TUTORIAL (8 STEPS) */}
           {guideTab === 'tutorial' && (
             <div className="space-y-4">
@@ -326,6 +326,17 @@ export const GuideModal: React.FC = () => {
               </div>
             </div>
           )}
+        </div>
+
+        {/* Pinned Footer */}
+        <div className="shrink-0 bg-[#EAE2D3] border-t border-[#161616]/25 px-3 sm:px-5 py-2.5 flex items-center justify-end">
+          <button
+            type="button"
+            onClick={closeGuide}
+            className="px-5 py-2 bg-[#161616] text-[#FAF8F5] text-sm font-display font-bold hover:bg-[#C81D25] cursor-pointer"
+          >
+            Fermer le Manuel
+          </button>
         </div>
       </div>
     </div>
