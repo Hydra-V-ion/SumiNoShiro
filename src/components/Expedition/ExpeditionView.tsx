@@ -84,20 +84,32 @@ export const ExpeditionView: React.FC = () => {
           <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
             <span
               className={`px-2 sm:px-3 py-0.5 font-display font-bold text-xs sm:text-sm uppercase whitespace-nowrap ${
-                isLegendaryBoss
+                isLegendaryBoss || expedition.dungeonMode === 'boss_tower'
                   ? 'hanko-seal'
                   : isMiniBoss
                   ? 'bg-[#B47B2B] text-[#FAF8F5]'
                   : 'bg-[#161616] text-[#FAF8F5]'
               }`}
             >
-              Palier {stage}
-              {isLegendaryBoss ? ' · SEIGNEUR BOSS' : isMiniBoss ? ' · MINI-BOSS' : ''}
+              {expedition.dungeonMode === 'ink_mine'
+                ? `Mine d'Encre · ${Math.ceil(snap?.timeRemaining ?? expedition.timeRemaining ?? 45)}s`
+                : expedition.dungeonMode === 'bamboo_forest'
+                ? `Forêt Bambous · ${Math.ceil(snap?.timeRemaining ?? expedition.timeRemaining ?? 45)}s`
+                : expedition.dungeonMode === 'boss_tower'
+                ? `Tour des Boss · Étage ${stage}`
+                : `Palier ${stage}${isLegendaryBoss ? ' · SEIGNEUR BOSS' : isMiniBoss ? ' · MINI-BOSS' : ''}`}
             </span>
             <span className="font-mono-stats font-bold text-xs sm:text-sm text-[#292524] flex items-center gap-1 whitespace-nowrap">
               <Trophy className="w-3.5 h-3.5 text-[#B47B2B]" />
-              Record P.{sanctuary.highestStageReached}
+              {expedition.dungeonMode === 'boss_tower'
+                ? `Record T.${sanctuary.stats?.bossTowerRecord ?? 0}`
+                : `Record P.${sanctuary.highestStageReached}`}
             </span>
+            {expedition.droppedItemsCount > 0 && (
+              <span className="px-1.5 py-0.5 bg-[#B47B2B] text-[#FAF8F5] text-xs font-mono-stats font-bold whitespace-nowrap">
+                +{expedition.droppedItemsCount} Équip.
+              </span>
+            )}
           </div>
 
           <div className="flex items-center gap-2 sm:gap-4 font-mono-stats text-xs sm:text-sm shrink-0">
@@ -499,9 +511,9 @@ export const ExpeditionView: React.FC = () => {
           document.body
         )}
 
-      {/* MODALE FIN DE RUN (ESCOUADE VAINCUE) */}
+      {/* MODALE FIN DE RUN (ESCOUADE VAINCUE OU DONJON TERMINÉ) */}
       {typeof document !== 'undefined' &&
-        expedition.status === 'defeat' &&
+        (expedition.status === 'defeat' || expedition.status === 'act_victory') &&
         createPortal(
           <div
             style={{ position: 'fixed', inset: 0, zIndex: 9998 }}
@@ -510,23 +522,32 @@ export const ExpeditionView: React.FC = () => {
             <div className="parchment-panel sumi-brush-frame max-h-[88dvh] w-[94vw] max-w-md flex flex-col overflow-hidden text-center animate-card-slide text-[#161616]">
               <div className="shrink-0 px-3 pt-4 pb-2 sm:px-6 sm:pt-5 border-b border-[#1A1917]/25">
                 <div className="inline-block hanko-seal px-3 py-1 font-display text-xs sm:text-sm font-bold uppercase mb-2">
-                  Fin de l’Assaut — Palier {stage}
+                  {expedition.status === 'act_victory'
+                    ? 'Donjon Accompli !'
+                    : `Fin de l’Assaut — Palier ${stage}`}
                 </div>
                 <h2 className="font-display text-lg sm:text-2xl font-bold">
-                  L’Escouade se Replie au Sanctuaire
+                  {expedition.status === 'act_victory'
+                    ? 'Récolte Exceptionnelle !'
+                    : 'L’Escouade se Replie au Sanctuaire'}
                 </h2>
               </div>
 
               <div className="flex-1 overflow-y-auto overscroll-contain p-3 sm:p-5 space-y-3">
                 <p className="text-sm sm:text-base text-[#292524] font-medium">
-                  Record atteint : <strong>Palier {sanctuary.highestStageReached}</strong>. Tout le
-                  butin récolté est déjà crédité dans votre Sanctuaire !
+                  Record Campagne : <strong>Palier {sanctuary.highestStageReached}</strong>. Tout le
+                  butin et l’équipement looté sont déjà dans votre Sanctuaire !
                 </p>
 
                 <div className="p-3 bg-[#F4EFE6] border-2 border-[#1A1917] font-mono-stats text-sm sm:text-base space-y-1 text-[#161616]">
                   <div>Encre Pure : <strong>+{expedition.lootEarned.pureInk.toFixed(1)}</strong></div>
                   <div>Bois de Cèdre : <strong>+{expedition.lootEarned.cedarWood.toFixed(1)}</strong></div>
                   <div className="text-[#C81D25]">Sceaux Vermillon : <strong>+{expedition.lootEarned.vermilionSeals}</strong></div>
+                  {expedition.droppedItemsCount > 0 && (
+                    <div className="text-[#B47B2B]">
+                      Équipements forgés/lootés : <strong>+{expedition.droppedItemsCount}</strong>
+                    </div>
+                  )}
                   {expedition.lootEarned.blankScrolls > 0 && (
                     <div>Parchemins Vierges : <strong>+{expedition.lootEarned.blankScrolls}</strong></div>
                   )}
@@ -538,11 +559,11 @@ export const ExpeditionView: React.FC = () => {
                   type="button"
                   onClick={() => {
                     finishExpeditionModal();
-                    openHeroesModal('gacha');
+                    openHeroesModal('forge');
                   }}
                   className="flex-1 py-2.5 bg-[#161616] text-[#FAF8F5] font-display font-bold text-sm uppercase cursor-pointer hover:bg-[#B47B2B]"
                 >
-                  Recruter / Améliorer
+                  Forge / Héros
                 </button>
                 <button
                   type="button"

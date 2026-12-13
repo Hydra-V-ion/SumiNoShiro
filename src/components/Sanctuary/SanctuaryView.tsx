@@ -7,6 +7,7 @@ import {
   RELIC_ORDER,
   UPGRADEABLE_FAMILIES,
 } from '../../data/gameData';
+import { DUNGEONS } from '../../data/endgameData';
 import { HEROES, RARITY_META } from '../../data/heroesData';
 import { useGame } from '../../context/GameContext';
 import { getOccupiedCells } from '../../engine/synergyEngine';
@@ -561,6 +562,34 @@ export const SanctuaryView: React.FC = () => {
                           </span>
                           <span className="text-xs font-mono-stats text-[#292524]">
                             Boss au P.{cp + 9}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+
+                    {/* 3 Special Dungeons */}
+                    <div className="space-y-1.5 pt-2 border-t border-[#161616]/25">
+                      <div className="text-xs font-display font-bold uppercase text-[#C81D25]">
+                        3 Donjons Spéciaux (Farm Intensif) :
+                      </div>
+                      {DUNGEONS.map((d) => (
+                        <button
+                          key={d.id}
+                          type="button"
+                          onClick={() => {
+                            setSideDrawer('none');
+                            startExpedition(1, d.id);
+                          }}
+                          className="w-full text-left p-2.5 border-2 border-[#1A1917] bg-[#FAF6EE] hover:border-[#C81D25] flex items-center justify-between gap-2 cursor-pointer"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-display font-bold text-sm">
+                              {d.kanji} {d.name}
+                            </div>
+                            <div className="text-xs text-[#292524]">{d.subtitle}</div>
+                          </div>
+                          <span className="px-2 py-0.5 bg-[#161616] text-[#B47B2B] text-[11px] font-mono-stats font-bold shrink-0">
+                            Entrer →
                           </span>
                         </button>
                       ))}

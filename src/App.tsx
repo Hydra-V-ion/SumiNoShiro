@@ -7,6 +7,7 @@ import { ExpeditionView } from './components/Expedition/ExpeditionView';
 import { TutorialOverlay } from './components/TutorialOverlay';
 import { GuideModal } from './components/GuideModal';
 import { HeroesModal } from './components/Heroes/HeroesModal';
+import { EndgameModal } from './components/Endgame/EndgameModal';
 
 const GameShell: React.FC = () => {
   const { mode, uiScale } = useGame();
@@ -36,6 +37,7 @@ export function App() {
       <TutorialOverlay />
       <GuideModal />
       <HeroesModal />
+      <EndgameModal />
     </GameProvider>
   );
 }

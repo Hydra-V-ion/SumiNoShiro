@@ -119,8 +119,47 @@ function drawHeroSilhouette(
   const capeWave = Math.sin(t * 7 + u.x * 0.04) * 5;
   const swing = u.attackAnim > 0 ? Math.sin(u.attackAnim * Math.PI) * 0.85 : 0;
 
-  // === TOMOE GOZEN: ARMORED HORSE MOUNT ===
-  if (heroId === 'tomoe') {
+  // === MYTHIC SOLAR / STORM / THUNDER / MOON HALO BEHIND KAMI ===
+  if (heroId === 'amaterasu' || heroId === 'susanoo' || heroId === 'raijin' || heroId === 'tsukuyomi') {
+    ctx.save();
+    ctx.strokeStyle =
+      heroId === 'amaterasu' || heroId === 'raijin'
+        ? '#B47B2B'
+        : heroId === 'tsukuyomi'
+        ? '#161616'
+        : '#C81D25';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.arc(0, -10, 18 + Math.sin(t * 5) * 2, 0, Math.PI * 2);
+    ctx.stroke();
+    if (heroId === 'raijin') {
+      // Ring of celestial Taiko drums around Raijin!
+      for (let d = 0; d < 6; d++) {
+        const a = t * 1.6 + (d * Math.PI * 2) / 6;
+        ctx.fillStyle = '#C81D25';
+        ctx.beginPath();
+        ctx.arc(Math.cos(a) * 19, -10 + Math.sin(a) * 19, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
+  // === KITSUNE TAMAMO: RADIATING VERMILION FOX TAILS ===
+  if (heroId === 'tamamo') {
+    ctx.fillStyle = '#C81D25';
+    for (let i = -1; i <= 1; i++) {
+      ctx.beginPath();
+      ctx.moveTo(-6, 4);
+      ctx.quadraticCurveTo(-22, -4 + i * 10 + capeWave * 0.4, -26, -10 + i * 12);
+      ctx.quadraticCurveTo(-18, 4 + i * 8, -6, 10);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+
+  // === TOMOE GOZEN / TAKEDA SHINGEN: ARMORED HORSE MOUNT ===
+  if (heroId === 'tomoe' || heroId === 'shingen') {
     ctx.fillStyle = '#292524';
     ctx.beginPath();
     ctx.ellipse(-2, 10, 18, 9, 0, 0, Math.PI * 2);
@@ -207,9 +246,19 @@ function drawHeroSilhouette(
   ctx.lineWidth = 1.3;
   ctx.stroke();
 
-  if (heroId === 'nobunaga' || heroId === 'tomoe') {
-    // Ornate Horned Kabuto Helmet with Gold Crest (Maedate)
-    ctx.fillStyle = '#161616';
+  if (
+    heroId === 'nobunaga' ||
+    heroId === 'tomoe' ||
+    heroId === 'yukimura' ||
+    heroId === 'masamune' ||
+    heroId === 'shingen' ||
+    heroId === 'yoshitsune' ||
+    heroId === 'tadakatsu' ||
+    heroId === 'hideyoshi' ||
+    heroId === 'ieyasu'
+  ) {
+    // Ornate Horned / Crescent Kabuto Helmet with Gold Crest (Maedate)
+    ctx.fillStyle = heroId === 'yukimura' ? '#C81D25' : '#161616';
     ctx.beginPath();
     ctx.arc(0, -18, 7.5, Math.PI, 0);
     ctx.lineTo(9, -15);
@@ -219,12 +268,39 @@ function drawHeroSilhouette(
     ctx.strokeStyle = '#B47B2B';
     ctx.lineWidth = 2.2;
     ctx.beginPath();
-    ctx.moveTo(0, -23);
-    ctx.lineTo(-7, -32);
-    ctx.moveTo(0, -23);
-    ctx.lineTo(8, -32);
+    if (heroId === 'masamune') {
+      // Iconic asymmetric Date Masamune crescent moon!
+      ctx.arc(2, -26, 9, 0.3, Math.PI * 1.15);
+    } else {
+      ctx.moveTo(0, -23);
+      ctx.lineTo(-7, -32);
+      ctx.moveTo(0, -23);
+      ctx.lineTo(8, -32);
+    }
     ctx.stroke();
-  } else if (heroId === 'kenta' || heroId === 'kaze') {
+  } else if (heroId === 'tamamo') {
+    // Fox Ears
+    ctx.fillStyle = '#C81D25';
+    ctx.beginPath();
+    ctx.moveTo(-5, -21);
+    ctx.lineTo(-8, -31);
+    ctx.lineTo(-1, -22);
+    ctx.moveTo(5, -21);
+    ctx.lineTo(8, -31);
+    ctx.lineTo(1, -22);
+    ctx.fill();
+  } else if (heroId === 'amaterasu' || heroId === 'susanoo' || heroId === 'raijin' || heroId === 'tsukuyomi') {
+    // Golden Kami Crown
+    ctx.fillStyle = '#B47B2B';
+    ctx.beginPath();
+    ctx.moveTo(-7, -21);
+    ctx.lineTo(-4, -30);
+    ctx.lineTo(0, -24);
+    ctx.lineTo(4, -30);
+    ctx.lineTo(7, -21);
+    ctx.closePath();
+    ctx.fill();
+  } else if (heroId === 'kenta' || heroId === 'kaze' || heroId === 'riku') {
     // Conical Kasa Straw Hat
     ctx.fillStyle = '#B47B2B';
     ctx.strokeStyle = '#161616';

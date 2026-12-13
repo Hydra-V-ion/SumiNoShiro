@@ -324,6 +324,86 @@ export const BuildingIllustration: React.FC<BuildingArtProps> = ({
           <path d="M10 54 H54" stroke="#161616" strokeWidth="2.5" />
         </svg>
       );
+
+    case 'sword_training_hall':
+      return (
+        <svg viewBox="0 0 64 64" className={className} fill="none">
+          <path d="M10 26 Q32 12 54 26 H10 Z" fill="#161616" />
+          <rect x="14" y="26" width="36" height="28" fill="#F4EFE6" stroke="#161616" strokeWidth="2.2" />
+          <path d="M20 48 Q32 34 44 20" stroke="#C81D25" strokeWidth="3" strokeLinecap="round" />
+          <path d="M44 48 Q32 34 20 20" stroke="#161616" strokeWidth="2.5" strokeLinecap="round" />
+        </svg>
+      );
+
+    case 'fireworks_workshop':
+      return (
+        <svg viewBox="0 0 64 64" className={className} fill="none">
+          <rect x="16" y="30" width="32" height="24" fill="#292524" stroke="#161616" strokeWidth="2.2" />
+          <path d="M12 30 Q32 18 52 30 Z" fill="#161616" />
+          <circle cx="32" cy="14" r="4" fill="#C81D25" />
+          <path d="M32 4 V8 M22 14 H26 M38 14 H42 M25 7 L28 10 M39 7 L36 10" stroke="#B47B2B" strokeWidth="2.2" strokeLinecap="round" />
+        </svg>
+      );
+
+    case 'ancestors_shrine':
+      return (
+        <svg viewBox="0 0 64 64" className={className} fill="none">
+          <path d="M10 22 H54 M16 22 V54 M48 22 V54" stroke="#C81D25" strokeWidth="4" />
+          <path d="M24 34 H40 V54 H24 Z" fill="#F4EFE6" stroke="#161616" strokeWidth="2" />
+          <circle cx="32" cy="42" r="4" fill="#B47B2B" />
+        </svg>
+      );
+
+    case 'whetstone_quarry':
+      return (
+        <svg viewBox="0 0 64 64" className={className} fill="none">
+          <polygon points="10,52 24,24 44,28 54,52" fill="#57534E" stroke="#161616" strokeWidth="2.2" />
+          <polygon points="22,52 34,32 48,52" fill="#EAE2D3" stroke="#161616" strokeWidth="2" />
+          <path d="M18 18 L34 26" stroke="#B47B2B" strokeWidth="3" strokeLinecap="round" />
+        </svg>
+      );
+
+    case 'imperial_calligraphy_pavilion':
+      return (
+        <svg viewBox="0 0 64 64" className={className} fill="none">
+          <path d="M8 24 Q32 8 56 24 L50 28 H14 Z" fill="#161616" />
+          <rect x="14" y="28" width="36" height="26" fill="#F4EFE6" stroke="#B47B2B" strokeWidth="2.4" />
+          <circle cx="32" cy="41" r="8" stroke="#C81D25" strokeWidth="2.4" />
+        </svg>
+      );
+
+    case 'cedar_warehouse':
+      return (
+        <svg viewBox="0 0 64 64" className={className} fill="none">
+          <rect x="10" y="24" width="44" height="30" fill="#EAE2D3" stroke="#161616" strokeWidth="2.4" />
+          <path d="M6 24 L32 10 L58 24 Z" fill="#292524" stroke="#161616" strokeWidth="2" />
+          <circle cx="22" cy="42" r="5" fill="#B47B2B" stroke="#161616" strokeWidth="1.5" />
+          <circle cx="32" cy="42" r="5" fill="#B47B2B" stroke="#161616" strokeWidth="1.5" />
+          <circle cx="42" cy="42" r="5" fill="#B47B2B" stroke="#161616" strokeWidth="1.5" />
+        </svg>
+      );
+
+    case 'shogun_military_academy':
+      return (
+        <svg viewBox="0 0 64 64" className={className} fill="none">
+          <path d="M8 56 L14 40 H50 L56 56 Z" fill="#292524" stroke="#161616" strokeWidth="2" />
+          <rect x="14" y="26" width="36" height="14" fill="#F4EFE6" stroke="#161616" strokeWidth="2" />
+          <path d="M8 26 Q32 10 56 26 Z" fill="#C81D25" stroke="#161616" strokeWidth="2" />
+          <circle cx="32" cy="33" r="4" fill="#B47B2B" />
+        </svg>
+      );
+
+    case 'celestial_nine_roof_pagoda':
+      return (
+        <svg viewBox="0 0 64 64" className={className} fill="none">
+          <path d="M12 54 H52" stroke="#161616" strokeWidth="3" />
+          <path d="M12 48 Q32 40 52 48 Z" fill="#161616" />
+          <path d="M16 38 Q32 30 48 38 Z" fill="#C81D25" />
+          <path d="M20 28 Q32 20 44 28 Z" fill="#161616" />
+          <path d="M24 18 Q32 10 40 18 Z" fill="#B47B2B" stroke="#161616" strokeWidth="1.5" />
+          <line x1="32" y1="4" x2="32" y2="12" stroke="#B47B2B" strokeWidth="3" />
+        </svg>
+      );
   }
 };
 

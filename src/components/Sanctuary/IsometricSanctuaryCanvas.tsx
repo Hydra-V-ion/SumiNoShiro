@@ -680,13 +680,95 @@ function drawVolumetricBuilding(
     case 'legends_pavilion': {
       drawIsoBox(ctx, cx, cy + 4, 58, 29, 22, '#F4EFE6', '#EAE2D3', '#D4C8B4');
       drawIrimoyaRoof(ctx, cx, cy - 18, 68, 34, 22, '#C81D25', true);
-      // Golden crest emblem above door
       ctx.fillStyle = '#B47B2B';
       ctx.beginPath();
       ctx.arc(cx, cy - 26, 4.5, 0, Math.PI * 2);
       ctx.fill();
       drawLanternGlow(ctx, cx - 16, cy - 8, t);
       drawLanternGlow(ctx, cx + 16, cy - 8, t);
+      break;
+    }
+
+    case 'sword_training_hall': {
+      drawIsoBox(ctx, cx, cy + 4, 56, 28, 20, '#F4EFE6', '#EAE2D3', '#D4C8B4');
+      drawIrimoyaRoof(ctx, cx, cy - 16, 66, 32, 18, '#161616', goldTrim);
+      ctx.strokeStyle = '#C81D25';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(cx - 10, cy - 2);
+      ctx.lineTo(cx + 10, cy - 14);
+      ctx.stroke();
+      break;
+    }
+
+    case 'fireworks_workshop': {
+      drawIsoBox(ctx, cx, cy + 4, 52, 26, 20, '#292524', '#161616', '#161616');
+      drawIrimoyaRoof(ctx, cx, cy - 16, 60, 29, 16, '#C81D25', goldTrim);
+      const sp = (t * 1.2) % 1;
+      ctx.fillStyle = `rgba(200, 29, 37, ${1 - sp})`;
+      ctx.beginPath();
+      ctx.arc(cx + Math.sin(t * 5) * 6, cy - 32 - sp * 20, 3 + sp * 4, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+
+    case 'ancestors_shrine': {
+      drawIsoBox(ctx, cx, cy + 4, 48, 24, 18, '#F4EFE6', '#EAE2D3', '#D4C8B4');
+      drawIrimoyaRoof(ctx, cx, cy - 14, 58, 28, 18, '#C81D25', true);
+      drawLanternGlow(ctx, cx, cy - 6, t);
+      break;
+    }
+
+    case 'whetstone_quarry': {
+      drawIsoBox(ctx, cx, cy + 4, 56, 28, 12, '#6E665B', '#57534E', '#3D3A35');
+      drawIsoBox(ctx, cx - 6, cy - 8, 30, 15, 12, '#EAE2D3', '#C9BFA9', '#9A9080');
+      break;
+    }
+
+    case 'imperial_calligraphy_pavilion': {
+      drawIsoBox(ctx, cx, cy + 4, 56, 28, 22, '#F4EFE6', '#EAE2D3', '#D4C8B4');
+      drawIrimoyaRoof(ctx, cx, cy - 18, 66, 32, 20, '#161616', true);
+      ctx.strokeStyle = '#B47B2B';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(cx, cy - 28, 8, 0, Math.PI * 2);
+      ctx.stroke();
+      break;
+    }
+
+    case 'cedar_warehouse': {
+      drawIsoBox(ctx, cx, cy + 4, 60, 30, 22, '#D4C8B4', '#B8AA92', '#9A8C74');
+      drawIrimoyaRoof(ctx, cx, cy - 18, 68, 34, 16, '#292524', goldTrim);
+      break;
+    }
+
+    case 'shogun_military_academy': {
+      drawIsoBox(ctx, cx, cy + 12, 114, 57, 24, '#292524', '#161616', '#161616');
+      drawIsoBox(ctx, cx, cy - 12, 88, 44, 22, '#F4EFE6', '#EAE2D3', '#D4C8B4');
+      drawIrimoyaRoof(ctx, cx, cy - 34, 116, 56, 26, '#C81D25', true);
+      drawLanternGlow(ctx, cx - 28, cy - 10, t);
+      drawLanternGlow(ctx, cx + 28, cy - 10, t);
+      break;
+    }
+
+    case 'celestial_nine_roof_pagoda': {
+      drawIsoBox(ctx, cx, cy + 12, 114, 57, 18, '#3D3A35', '#292524', '#161616');
+      for (let tier = 0; tier < 4; tier++) {
+        const ty = cy - 6 - tier * 20;
+        const tw = 96 - tier * 16;
+        drawIsoBox(ctx, cx, ty, tw * 0.72, tw * 0.36, 12, '#F4EFE6', '#EAE2D3', '#D4C8B4');
+        drawIrimoyaRoof(ctx, cx, ty - 12, tw, tw * 0.48, 16, tier % 2 === 0 ? '#161616' : '#C81D25', true);
+      }
+      ctx.strokeStyle = '#B47B2B';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 92);
+      ctx.lineTo(cx, cy - 116);
+      ctx.stroke();
+      ctx.fillStyle = '#B47B2B';
+      ctx.beginPath();
+      ctx.arc(cx, cy - 118, 5, 0, Math.PI * 2);
+      ctx.fill();
       break;
     }
   }

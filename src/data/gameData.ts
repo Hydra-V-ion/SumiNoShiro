@@ -13,26 +13,29 @@ import {
 
 export const SCRIBE_TITLES: Record<number, string> = {
   1: 'Apprenti Calligraphe',
-  2: 'Scribe des Chemins',
-  3: 'Maître des Glyphes',
-  4: 'Graveur d’Estampes',
-  5: 'Architecte de l’Encre',
-  6: 'Maître des Coursiers',
-  7: 'Gardien des Sceaux',
-  8: 'Grand Maître Sumi-e',
-  9: 'Shogun du Pinceau',
+  3: 'Disciple du Sabre',
+  5: 'Scribe des Chemins',
+  8: 'Maître des Glyphes',
+  12: 'Graveur Impérial',
+  16: 'Architecte de l’Encre',
+  20: 'Seigneur de la Citadelle',
+  25: 'Gardien des Neuf Toits',
+  35: 'Grand Maître Sumi-e',
+  50: 'Immortel du Pinceau',
 };
 
 export function getXpForNextLevel(level: number): number {
-  if (level === 1) return 50;
-  if (level === 2) return 110;
-  if (level === 3) return 200;
-  if (level === 4) return 320;
-  return Math.round(320 + (level - 4) * 180);
+  return Math.floor(150 * Math.pow(level, 1.85) + 50 * Math.pow(1.12, level));
 }
 
 export function getScribeTitle(level: number): string {
-  return SCRIBE_TITLES[level] ?? 'Immortel du Pinceau';
+  const keys = Object.keys(SCRIBE_TITLES)
+    .map(Number)
+    .sort((a, b) => b - a);
+  for (const k of keys) {
+    if (level >= k) return SCRIBE_TITLES[k];
+  }
+  return 'Apprenti Calligraphe';
 }
 
 export const RELICS: Record<RelicId, RelicDefinition> = {
@@ -427,6 +430,115 @@ export const BUILDINGS: Record<BuildingId, BuildingDefinition> = {
     synergyHint: '+15% ATQ aux héros si relié à un Dojo ou une Armurerie. Cliquez pour ouvrir la Caserne.',
     cost: { pureInk: 15, cedarWood: 15 },
   },
+  // === 8 NOUVEAUX BÂTIMENTS V10 ===
+  sword_training_hall: {
+    id: 'sword_training_hall',
+    name: 'Salle d’Entraînement au Sabre',
+    japaneseName: '剣術道場',
+    kanji: '剣',
+    category: 'military',
+    footprint: 1,
+    unlockLevel: 3,
+    maxCount: 2,
+    description: 'Octroie +15% d’XP de combat aux héros et +10% d’Attaque physique.',
+    synergyHint: '+15% efficacité si reliée à un Dojo ou une Caserne des Lanciers.',
+    cost: { pureInk: 55, cedarWood: 60, vermilionSeals: 2 },
+  },
+  fireworks_workshop: {
+    id: 'fireworks_workshop',
+    name: 'Atelier de Poudres & Feux',
+    japaneseName: '花火工房',
+    kanji: '火',
+    category: 'military',
+    footprint: 1,
+    unlockLevel: 5,
+    maxCount: 2,
+    description: 'Augmente de +20% les dégâts de zone et les dégâts des unités à distance.',
+    synergyHint: '+20% efficacité si relié à un Four à Suie ou un Pavillon des Archers.',
+    cost: { pureInk: 95, cedarWood: 85, vermilionSeals: 4 },
+  },
+  ancestors_shrine: {
+    id: 'ancestors_shrine',
+    name: 'Sanctuaire des Ancêtres',
+    japaneseName: '祖先社',
+    kanji: '祖',
+    category: 'mystic',
+    footprint: 1,
+    unlockLevel: 7,
+    maxCount: 2,
+    description: 'Augmente de +5% les chances d’obtenir des héros Épiques et Légendaires au Gacha.',
+    synergyHint: 'Bonus cumulable (max 2) + +15% si relié à un Jardin de Cerisiers.',
+    cost: { pureInk: 130, cedarWood: 110, vermilionSeals: 6 },
+  },
+  whetstone_quarry: {
+    id: 'whetstone_quarry',
+    name: 'Carrière de Pierre à Aiguiser',
+    japaneseName: '砥石採掘場',
+    kanji: '砥',
+    category: 'production',
+    footprint: 1,
+    unlockLevel: 9,
+    maxCount: 3,
+    description: 'Fournit des matériaux pour la Forge (-12% coût de renforcement) et produit de l’Encre.',
+    synergyHint: '+20% rendement si reliée à un Bassin d’Eau ou une Armurerie.',
+    cost: { pureInk: 165, cedarWood: 145, vermilionSeals: 6 },
+    baseProduction: { pureInk: 3.2 },
+  },
+  imperial_calligraphy_pavilion: {
+    id: 'imperial_calligraphy_pavilion',
+    name: 'Pavillon de Calligraphie Impériale',
+    japaneseName: '勅書殿',
+    kanji: '勅',
+    category: 'mystic',
+    footprint: 1,
+    unlockLevel: 12,
+    maxCount: 2,
+    description: 'Augmente la rareté minimale et la puissance des Pouvoirs proposés en Expédition.',
+    synergyHint: '+20% si relié à un Autel de Glyphes ou une Bibliothèque Interdite.',
+    cost: { pureInk: 240, cedarWood: 190, vermilionSeals: 10 },
+  },
+  cedar_warehouse: {
+    id: 'cedar_warehouse',
+    name: 'Entrepôt de Cèdre Massif',
+    japaneseName: '杉大蔵',
+    kanji: '蔵',
+    category: 'production',
+    footprint: 1,
+    unlockLevel: 14,
+    maxCount: 2,
+    description: 'Multiplie par ×1.5 le rendement de toutes les Forêts de Bambous de la cité.',
+    synergyHint: 'Rayonne sur toutes les Forêts de Bambous du Sanctuaire !',
+    cost: { pureInk: 260, cedarWood: 310, vermilionSeals: 10 },
+    baseProduction: { cedarWood: 4.5 },
+  },
+  shogun_military_academy: {
+    id: 'shogun_military_academy',
+    name: 'Académie Militaire du Shōgun (2×2)',
+    japaneseName: '将軍兵学校',
+    kanji: '軍',
+    category: 'infrastructure',
+    footprint: 2,
+    unlockLevel: 18,
+    maxCount: 1,
+    description: 'Merveille 2×2. +25% à toutes les synergies d’escouade et -20% au coût d’amélioration des héros.',
+    synergyHint: 'Amplifie de +30% tous les bâtiments adjacents.',
+    cost: { pureInk: 480, cedarWood: 440, vermilionSeals: 22 },
+    baseProduction: { pureInk: 6.0, cedarWood: 5.0 },
+  },
+  celestial_nine_roof_pagoda: {
+    id: 'celestial_nine_roof_pagoda',
+    name: 'Pagode Céleste aux Neuf Toits (2×2)',
+    japaneseName: '九重天塔',
+    kanji: '塔',
+    category: 'infrastructure',
+    footprint: 2,
+    unlockLevel: 25,
+    maxCount: 1,
+    description: 'Merveille Ultime 2×2. +50% à toute la production, toutes les stats des héros et le gain d’Encre Céleste.',
+    synergyHint: 'Monument suprême de Sumi-no-Shiro : rayonne sur tout l’empire.',
+    cost: { pureInk: 950, cedarWood: 850, vermilionSeals: 45 },
+    baseProduction: { pureInk: 12.0, cedarWood: 10.0 },
+  },
 };
 
 export function getBuildingMaxCount(buildingId: BuildingId, scribeLevel: number): number {
@@ -434,7 +546,7 @@ export function getBuildingMaxCount(buildingId: BuildingId, scribeLevel: number)
   if (!def) return 2;
   if (buildingId === 'ink_path' || buildingId === 'calligraphic_bridge') return 99;
   if (buildingId === 'suzuri' || buildingId === 'bamboo_forest') {
-    return Math.min(6, 3 + Math.floor(Math.max(0, scribeLevel - 1) / 2));
+    return Math.min(6, 3 + Math.floor(Math.max(0, scribeLevel - 1) / 4));
   }
   if (def.footprint === 2 || buildingId === 'legends_pavilion') return 1;
   return def.maxCount ?? 2;
@@ -448,9 +560,13 @@ export const BUILDING_ORDER: BuildingId[] = [
   'monastery_bell',
   'mulberry_paper_mill',
   'bronze_bell_foundry',
+  'whetstone_quarry',
+  'cedar_warehouse',
   'legends_pavilion',
   'calligraphy_dojo',
+  'sword_training_hall',
   'archery_pavilion',
+  'fireworks_workshop',
   'lantern_watchtower',
   'black_lacquer_armory',
   'spearman_barracks',
@@ -460,13 +576,17 @@ export const BUILDING_ORDER: BuildingId[] = [
   'print_workshop',
   'vermilion_shrine',
   'glyph_altar',
+  'ancestors_shrine',
   'astronomy_observatory',
+  'imperial_calligraphy_pavilion',
   'ink_path',
   'calligraphic_bridge',
   'calligraphy_academy',
   'forbidden_library',
   'karesansui_garden',
   'tenshu_castle',
+  'shogun_military_academy',
+  'celestial_nine_roof_pagoda',
 ];
 
 export const CARDS: Record<string, CardDefinition> = {

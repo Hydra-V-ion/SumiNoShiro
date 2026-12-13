@@ -39,7 +39,15 @@ export type BuildingId =
   | 'tenshu_castle'
   | 'calligraphy_academy'
   | 'karesansui_garden'
-  | 'legends_pavilion';
+  | 'legends_pavilion'
+  | 'sword_training_hall'
+  | 'fireworks_workshop'
+  | 'ancestors_shrine'
+  | 'whetstone_quarry'
+  | 'imperial_calligraphy_pavilion'
+  | 'cedar_warehouse'
+  | 'shogun_military_academy'
+  | 'celestial_nine_roof_pagoda';
 
 export interface BuildingDefinition {
   id: BuildingId;
@@ -99,6 +107,15 @@ export interface SanctuaryBonuses {
   expeditionInkStartBonus: number;
   expeditionInkRegenBonus: number;
   upgradeDiscount: number;
+  // V10 building bonuses
+  combatXpBonusPct: number;
+  rangedAoeBonusPct: number;
+  gachaEpicLegBonusPct: number;
+  forgeDiscountPct: number;
+  minPowerRarityBoost: number;
+  synergyBoostPct: number;
+  heroUpgradeDiscountPct: number;
+  celestialPagodaMult: number;
   cellBonuses: Record<string, { totalBonusPct: number; activeSynergies: string[]; upgradeDiscountPct?: number }>;
   synergyLinks: SynergyLink[];
 }
@@ -427,21 +444,47 @@ export interface CombatSnapshot {
   enemiesRemaining: number;
 }
 
-export type HeroRarity = 'common' | 'rare' | 'epic' | 'legendary';
+export type HeroRarity = 'common' | 'rare' | 'epic' | 'legendary' | 'mythic';
+
+export type HeroElement = 'ink' | 'vermilion' | 'lightning' | 'wind' | 'jade';
 
 export type HeroId =
   | 'kenta'
   | 'hana'
   | 'taro'
+  | 'riku'
+  | 'sora'
   | 'jiro'
   | 'benkei'
   | 'kaze'
+  | 'yuki'
+  | 'goro'
   | 'tomoe'
   | 'seimei'
   | 'hanzo'
+  | 'okuni'
+  | 'yukimura'
+  | 'yoshitsune'
   | 'kojiro'
   | 'musashi'
-  | 'nobunaga';
+  | 'nobunaga'
+  | 'masamune'
+  | 'shingen'
+  | 'kenshin'
+  | 'tamamo'
+  | 'susanoo'
+  | 'amaterasu'
+  | 'ren'
+  | 'sora_hawk'
+  | 'goro_smith'
+  | 'tadakatsu'
+  | 'chiyome'
+  | 'kotaro'
+  | 'hideyoshi'
+  | 'ieyasu'
+  | 'tametomo'
+  | 'raijin'
+  | 'tsukuyomi';
 
 export type HeroClass =
   | 'lancer'
@@ -461,6 +504,7 @@ export interface HeroDefinition {
   title: string;
   kanji: string;
   rarity: HeroRarity;
+  element: HeroElement;
   heroClass: HeroClass;
   isHistorical: boolean;
   description: string;
@@ -473,6 +517,39 @@ export interface HeroDefinition {
   moveSpeed: number;
   skillCooldown: number;
   colorAccent: string;
+}
+
+export interface SquadSynergyBonus {
+  id: string;
+  name: string;
+  description: string;
+  atkPct?: number;
+  hpPct?: number;
+  atkSpeedPct?: number;
+  critPct?: number;
+  healPct?: number;
+  skillPct?: number;
+}
+
+export type EquipSlot = 'weapon' | 'armor' | 'talisman';
+
+export interface EquipmentTemplate {
+  id: string;
+  name: string;
+  kanji: string;
+  slot: EquipSlot;
+  baseAtk: number;
+  baseHp: number;
+  baseCritPct?: number;
+  description: string;
+}
+
+export interface EquipmentItem {
+  uid: string;
+  templateId: string;
+  rarity: HeroRarity;
+  level: number; // +0 to +15
+  equippedHeroId?: HeroId;
 }
 
 export interface OwnedHeroState {
@@ -495,7 +572,36 @@ export type PowerId =
   | 'signature_awakening'
   | 'ink_armor'
   | 'vermilion_petals'
-  | 'cutting_wind';
+  | 'cutting_wind'
+  | 'ink_meteor'
+  | 'chain_lightning'
+  | 'vermilion_vampirism'
+  | 'shadow_wolves'
+  | 'mirror_shield'
+  | 'katana_rain'
+  | 'shogun_aura'
+  | 'seal_explosion'
+  | 'dragon_breath'
+  | 'frost_blade'
+  | 'bamboo_spears'
+  | 'phoenix_feather'
+  | 'thunder_drum'
+  | 'void_slash'
+  | 'lotus_blessing'
+  | 'iron_fortress'
+  | 'celestial_brush'
+  | 'kyuketsu_blade'
+  | 'calligraphic_echo'
+  | 'poison_kunai_rain'
+  | 'gravity_seal'
+  | 'daimyo_banner'
+  | 'mirror_counter'
+  | 'oni_berserker_fury'
+  | 'resurrection_beads'
+  | 'dimensional_slash'
+  | 'elemental_harmony'
+  | 'vermilion_phoenix_breath'
+  | 'master_scribe_pact';
 
 export interface PowerDefinition {
   id: PowerId;
@@ -511,8 +617,28 @@ export interface PowerDefinition {
 export interface EquippedPower {
   uid: string;
   powerId: PowerId;
-  rank: 1 | 2 | 3 | 4;
+  rank: 1 | 2 | 3 | 4 | 5;
   assignedHeroId?: HeroId;
+}
+
+export type DungeonMode = 'campaign' | 'ink_mine' | 'bamboo_forest' | 'boss_tower';
+
+export type CelestialTalentId =
+  | 'global_prod'
+  | 'hero_atk'
+  | 'hero_hp'
+  | 'gacha_luck'
+  | 'start_stage'
+  | 'equip_loot';
+
+export interface AchievementStats {
+  totalFusions: number;
+  maxPowerRank: number;
+  totalGachaPulls: number;
+  totalEquipForged: number;
+  totalDungeonsCleared: number;
+  bossTowerRecord: number;
+  totalPrestiges: number;
 }
 
 export interface SanctuaryState {
@@ -528,17 +654,24 @@ export interface SanctuaryState {
   ownedHeroes: Partial<Record<HeroId, OwnedHeroState>>;
   activeSquad: (HeroId | null)[];
   freeGachaAvailable: boolean;
+  inventory: EquipmentItem[];
+  claimedAchievements: string[];
+  stats: AchievementStats;
+  celestialInk: number; // 天 Encre Céleste (Prestige)
+  celestialTalents: Record<CelestialTalentId, number>;
   unlockedRelics: RelicId[];
   discoveredRecipes: string[];
   scribeLevel: number;
   scribeXp: number;
-  tutorialStep: number; // 0 = lore preamble, 1..6 = steps, -1 = completed/skipped
+  tutorialStep: number; // 0 = lore preamble, 1..4 = steps, -1 = completed/skipped
   totalExpeditions: number;
   totalEnemiesDefeated: number;
 }
 
 export interface ExpeditionState {
   active: boolean;
+  dungeonMode: DungeonMode;
+  timeRemaining?: number; // For timed dungeons (45s)
   actId: number;
   stage: number;
   waveIndex: number;
@@ -550,6 +683,7 @@ export interface ExpeditionState {
   pendingPowerChoices: PowerId[] | null;
   autoChoiceEnabled: boolean;
   stageClearBanner: { stage: number; isBoss: boolean; timestamp: number } | null;
+  droppedItemsCount: number;
   expeditionInk: number;
   maxExpeditionInk: number;
   drawCooldown: number;

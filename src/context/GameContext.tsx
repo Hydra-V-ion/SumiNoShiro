@@ -1,11 +1,19 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { soundEngine } from '../audio/soundEngine';
+import {
+  ACHIEVEMENTS,
+  CELESTIAL_TALENTS,
+  EQUIPMENT_TEMPLATES,
+  getPrestigeRewardCelestialInk,
+  rollEquipmentDrop,
+} from '../data/endgameData';
 import { BUILDINGS, getBuildingMaxCount, getXpForNextLevel } from '../data/gameData';
 import {
   getHeroLevelUpCost,
   HEROES,
   POWER_ORDER,
   POWERS,
+  RARITY_ORDER,
   rollGachaHero,
 } from '../data/heroesData';
 import { AfkSquadSimulation } from '../engine/afkCombatEngine';
@@ -14,12 +22,15 @@ import { canPlaceFootprint, computeSanctuaryBonuses } from '../engine/synergyEng
 import {
   BuildingId,
   CardFamily,
+  CelestialTalentId,
+  DungeonMode,
   EquippedPower,
   ExpeditionState,
   GachaPullResult,
   GameMode,
   GuideTab,
   HeroId,
+  HeroRarity,
   PlacedBuilding,
   PowerId,
   Resources,
@@ -29,8 +40,27 @@ import {
 
 const STORAGE_KEY = 'sumi-no-shiro-save-v1';
 
+const DEFAULT_TALENTS: Record<CelestialTalentId, number> = {
+  global_prod: 0,
+  hero_atk: 0,
+  hero_hp: 0,
+  gacha_luck: 0,
+  start_stage: 0,
+  equip_loot: 0,
+};
+
+const DEFAULT_STATS = {
+  totalFusions: 0,
+  maxPowerRank: 1,
+  totalGachaPulls: 0,
+  totalEquipForged: 0,
+  totalDungeonsCleared: 0,
+  bossTowerRecord: 0,
+  totalPrestiges: 0,
+};
+
 const INITIAL_SANCTUARY: SanctuaryState = {
-  version: 8,
+  version: 9,
   hasSeenV5Intro: true,
   gridSize: 6,
   buildings: [
@@ -59,6 +89,19 @@ const INITIAL_SANCTUARY: SanctuaryState = {
   },
   activeSquad: ['kenta', null, null, null, null],
   freeGachaAvailable: true,
+  inventory: [
+    {
+      uid: 'eq_starter_1',
+      templateId: 'monohoshizao',
+      rarity: 'common',
+      level: 0,
+      equippedHeroId: 'kenta',
+    },
+  ],
+  claimedAchievements: [],
+  stats: { ...DEFAULT_STATS },
+  celestialInk: 0,
+  celestialTalents: { ...DEFAULT_TALENTS },
   unlockedRelics: [],
   discoveredRecipes: [],
   scribeLevel: 1,
@@ -87,7 +130,7 @@ function loadSanctuary(): SanctuaryState {
         : ['kenta', null, null, null, null];
 
     return {
-      version: 8,
+      version: 9,
       hasSeenV5Intro: true,
       gridSize: Math.max(6, Math.min(12, parsed.gridSize)),
       buildings: parsed.buildings.map((b) => ({ ...b, level: b.level ?? 1 })),
@@ -112,6 +155,11 @@ function loadSanctuary(): SanctuaryState {
       ownedHeroes,
       activeSquad,
       freeGachaAvailable: parsed.freeGachaAvailable ?? true,
+      inventory: Array.isArray(parsed.inventory) ? parsed.inventory : INITIAL_SANCTUARY.inventory,
+      claimedAchievements: Array.isArray(parsed.claimedAchievements) ? parsed.claimedAchievements : [],
+      stats: { ...DEFAULT_STATS, ...(parsed.stats ?? {}) },
+      celestialInk: parsed.celestialInk ?? 0,
+      celestialTalents: { ...DEFAULT_TALENTS, ...(parsed.celestialTalents ?? {}) },
       unlockedRelics: parsed.unlockedRelics ?? [],
       discoveredRecipes: parsed.discoveredRecipes ?? [],
       scribeLevel: parsed.scribeLevel ?? 1,
@@ -126,7 +174,7 @@ function loadSanctuary(): SanctuaryState {
 }
 
 let powerUidCounter = 1;
-function makePower(powerId: PowerId, rank: 1 | 2 | 3 | 4 = 1): EquippedPower {
+function makePower(powerId: PowerId, rank: 1 | 2 | 3 | 4 | 5 = 1): EquippedPower {
   return {
     uid: `pwr_${Date.now()}_${powerUidCounter++}`,
     powerId,
@@ -141,60 +189,59 @@ function rollPowerChoices(count = 3): PowerId[] {
 function addOrMergePowerIntoSlots(
   slots: (EquippedPower | null)[],
   powerId: PowerId
-): { nextSlots: (EquippedPower | null)[]; mergedIdx: number; notice: string } {
+): { nextSlots: (EquippedPower | null)[]; mergedIdx: number; notice: string; maxRank: number } {
   const next = [...slots];
-
-  // Try to auto-merge with an existing Rank < 4 of same powerId first if full, or place in empty slot
   const emptyIdx = next.findIndex((s) => s === null);
   if (emptyIdx !== -1) {
     next[emptyIdx] = makePower(powerId, 1);
-    return { nextSlots: next, mergedIdx: emptyIdx, notice: `Pouvoir : ${POWERS[powerId].name}` };
+    return { nextSlots: next, mergedIdx: emptyIdx, notice: `Pouvoir : ${POWERS[powerId].name}`, maxRank: 1 };
   }
 
-  // If altar is full, try upgrading an existing matching power
-  const matchIdx = next.findIndex((s) => s && s.powerId === powerId && s.rank < 4);
+  const matchIdx = next.findIndex((s) => s && s.powerId === powerId && s.rank < 5);
   if (matchIdx !== -1 && next[matchIdx]) {
-    const nextRank = Math.min(4, next[matchIdx]!.rank + 1) as 1 | 2 | 3 | 4;
+    const nextRank = Math.min(5, next[matchIdx]!.rank + 1) as 1 | 2 | 3 | 4 | 5;
     next[matchIdx] = { ...next[matchIdx]!, rank: nextRank };
     return {
       nextSlots: next,
       mergedIdx: matchIdx,
       notice: `${POWERS[powerId].name} → Rang ${nextRank} !`,
+      maxRank: nextRank,
     };
   }
 
-  // Otherwise replace lowest rank slot
   let lowestIdx = 0;
   for (let i = 1; i < next.length; i++) {
-    if ((next[i]?.rank ?? 0) < (next[lowestIdx]?.rank ?? 99)) {
-      lowestIdx = i;
-    }
+    if ((next[i]?.rank ?? 0) < (next[lowestIdx]?.rank ?? 99)) lowestIdx = i;
   }
   next[lowestIdx] = makePower(powerId, 1);
-  return { nextSlots: next, mergedIdx: lowestIdx, notice: `Pouvoir : ${POWERS[powerId].name}` };
+  return { nextSlots: next, mergedIdx: lowestIdx, notice: `Pouvoir : ${POWERS[powerId].name}`, maxRank: 1 };
 }
 
 function mergeAllIdenticalPowers(slots: (EquippedPower | null)[]): {
   nextSlots: (EquippedPower | null)[];
   merges: number;
   lastIdx: number;
+  highestRank: number;
 } {
   const next = [...slots];
   let merges = 0;
   let lastIdx = -1;
+  let highestRank = 1;
   let changed = true;
   while (changed) {
     changed = false;
     for (let i = 0; i < next.length; i++) {
       const a = next[i];
-      if (!a || a.rank >= 4) continue;
+      if (!a || a.rank >= 5) continue;
       for (let j = i + 1; j < next.length; j++) {
         const b = next[j];
         if (b && b.powerId === a.powerId && b.rank === a.rank) {
-          next[i] = { ...a, rank: (a.rank + 1) as 1 | 2 | 3 | 4 };
+          const nr = (a.rank + 1) as 1 | 2 | 3 | 4 | 5;
+          next[i] = { ...a, rank: nr };
           next[j] = null;
           merges += 1;
           lastIdx = i;
+          highestRank = Math.max(highestRank, nr);
           changed = true;
           break;
         }
@@ -202,12 +249,14 @@ function mergeAllIdenticalPowers(slots: (EquippedPower | null)[]): {
       if (changed) break;
     }
   }
-  return { nextSlots: next, merges, lastIdx };
+  return { nextSlots: next, merges, lastIdx, highestRank };
 }
 
-function createInitialExpedition(startStage = 1): ExpeditionState {
+function createInitialExpedition(startStage = 1, dungeonMode: DungeonMode = 'campaign'): ExpeditionState {
   return {
     active: false,
+    dungeonMode,
+    timeRemaining: dungeonMode === 'ink_mine' || dungeonMode === 'bamboo_forest' ? 45 : undefined,
     actId: 1,
     stage: startStage,
     waveIndex: 0,
@@ -219,6 +268,7 @@ function createInitialExpedition(startStage = 1): ExpeditionState {
     pendingPowerChoices: null,
     autoChoiceEnabled: false,
     stageClearBanner: null,
+    droppedItemsCount: 0,
     expeditionInk: 0,
     maxExpeditionInk: 100,
     drawCooldown: 0,
@@ -261,14 +311,26 @@ interface GameContextValue {
   guideTab: GuideTab | null;
   openGuide: (tab: GuideTab) => void;
   closeGuide: () => void;
-  // Heroes & Gacha modal
+  // Heroes, Gacha & Forge modal
   heroesModalOpen: boolean;
-  heroesModalTab: 'squad' | 'gacha';
-  openHeroesModal: (tab?: 'squad' | 'gacha') => void;
+  heroesModalTab: 'squad' | 'gacha' | 'forge';
+  openHeroesModal: (tab?: 'squad' | 'gacha' | 'forge') => void;
   closeHeroesModal: () => void;
   pullGacha: (count: 1 | 10) => GachaPullResult[];
   levelUpHero: (heroId: HeroId) => boolean;
   toggleSquadHero: (heroId: HeroId) => void;
+  equipItem: (itemUid: string, heroId: HeroId) => void;
+  unequipItem: (itemUid: string) => void;
+  reinforceEquipment: (itemUid: string) => boolean;
+  fuseEquipment: (templateId: string, rarity: HeroRarity) => boolean;
+  // Endgame modal (Achievements & Prestige)
+  endgameModalTab: 'achievements' | 'prestige' | null;
+  openEndgameModal: (tab: 'achievements' | 'prestige') => void;
+  closeEndgameModal: () => void;
+  claimAchievement: (achievementId: string) => boolean;
+  buyCelestialTalent: (talentId: CelestialTalentId) => boolean;
+  performPrestige: () => boolean;
+  claimableAchievementsCount: number;
   // Sanctuary actions
   canAfford: (cost: Partial<Resources>) => boolean;
   getBuildingCount: (buildingId: BuildingId) => number;
@@ -287,8 +349,8 @@ interface GameContextValue {
   skipTutorial: () => void;
   restartTutorial: () => void;
   completeTutorialFinalStep: () => void;
-  // AFK Squad Campaign actions
-  startExpedition: (startStage?: number) => void;
+  // AFK Squad Campaign & Dungeons
+  startExpedition: (startStage?: number, dungeonMode?: DungeonMode) => void;
   setExpeditionSpeed: (speed: 0 | 1 | 2) => void;
   selectPowerChoice: (powerId: PowerId) => void;
   interactPowerSlots: (fromIdx: number, toIdx: number) => 'fused' | 'moved' | 'swapped' | 'none';
@@ -306,12 +368,13 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [mode, setMode] = useState<GameMode>('sanctuary');
   const [uiScale, setUiScale] = useState<100 | 115>(100);
   const [sanctuary, setSanctuary] = useState<SanctuaryState>(loadSanctuary);
-  const [expedition, setExpedition] = useState<ExpeditionState>(() => createInitialExpedition(1));
+  const [expedition, setExpedition] = useState<ExpeditionState>(() => createInitialExpedition(1, 'campaign'));
   const [lastFusionNotice, setLastFusionNotice] = useState<{ text: string; timestamp: number } | null>(null);
   const [lastFusedSlot, setLastFusedSlot] = useState<{ idx: number; timestamp: number } | null>(null);
   const [guideTab, setGuideTab] = useState<GuideTab | null>(null);
   const [heroesModalOpen, setHeroesModalOpen] = useState(false);
-  const [heroesModalTab, setHeroesModalTab] = useState<'squad' | 'gacha'>('squad');
+  const [heroesModalTab, setHeroesModalTab] = useState<'squad' | 'gacha' | 'forge'>('squad');
+  const [endgameModalTab, setEndgameModalTab] = useState<'achievements' | 'prestige' | null>(null);
   const [levelUpNotice, setLevelUpNotice] = useState<{
     level: number;
     unlocks: string;
@@ -321,16 +384,38 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const afkCombatRef = useRef<AfkSquadSimulation | null>(null);
   const sealFracRef = useRef(0);
   const xpFracRef = useRef(0);
-  const bonuses = useMemo(() => computeSanctuaryBonuses(sanctuary.buildings), [sanctuary.buildings]);
+
+  const baseBonuses = useMemo(() => computeSanctuaryBonuses(sanctuary.buildings), [sanctuary.buildings]);
+  const prodMult = 1 + (sanctuary.celestialTalents?.global_prod ?? 0) * 0.5;
+  const bonuses = useMemo<SanctuaryBonuses>(
+    () => ({
+      ...baseBonuses,
+      pureInkPerSec: baseBonuses.pureInkPerSec * prodMult,
+      cedarWoodPerSec: baseBonuses.cedarWoodPerSec * prodMult,
+      vermilionSealsPerSec: baseBonuses.vermilionSealsPerSec * prodMult,
+    }),
+    [baseBonuses, prodMult]
+  );
+
+  const claimableAchievementsCount = useMemo(() => {
+    return ACHIEVEMENTS.filter((a) => {
+      if (sanctuary.claimedAchievements.includes(a.id)) return false;
+      const { current, target } = a.check(sanctuary);
+      return current >= target;
+    }).length;
+  }, [sanctuary]);
 
   const openGuide = useCallback((tab: GuideTab) => setGuideTab(tab), []);
   const closeGuide = useCallback(() => setGuideTab(null), []);
 
-  const openHeroesModal = useCallback((tab: 'squad' | 'gacha' = 'squad') => {
+  const openHeroesModal = useCallback((tab: 'squad' | 'gacha' | 'forge' = 'squad') => {
     setHeroesModalTab(tab);
     setHeroesModalOpen(true);
   }, []);
   const closeHeroesModal = useCallback(() => setHeroesModalOpen(false), []);
+
+  const openEndgameModal = useCallback((tab: 'achievements' | 'prestige') => setEndgameModalTab(tab), []);
+  const closeEndgameModal = useCallback(() => setEndgameModalTab(null), []);
 
   useEffect(() => {
     soundEngine.setBgmMode(mode);
@@ -360,9 +445,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         xp -= getXpForNextLevel(level);
         level += 1;
         leveledUp = true;
-        if (level >= 5 && gridSize < 8) {
-          gridSize = 8;
-        }
+        if (level >= 5 && gridSize < 8) gridSize = 8;
       }
 
       if (leveledUp) {
@@ -455,39 +538,32 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (def.unlockLevel > sanctuary.scribeLevel) return false;
       const maxAllowed = getBuildingMaxCount(buildingId, sanctuary.scribeLevel);
       if (getBuildingCount(buildingId) >= maxAllowed) return false;
-      if (!canPlaceFootprint(sanctuary.buildings, sanctuary.gridSize, buildingId, row, col)) {
-        return false;
-      }
+      if (!canPlaceFootprint(sanctuary.buildings, sanctuary.gridSize, buildingId, row, col)) return false;
       if (!canAfford(def.cost)) return false;
 
       soundEngine.playBrushAndTaiko();
-      setSanctuary((prev) => {
-        let nextTut = prev.tutorialStep;
-        if (prev.tutorialStep === 1 && buildingId === 'suzuri') nextTut = 2;
-
-        return {
-          ...prev,
-          tutorialStep: nextTut,
-          resources: {
-            pureInk: prev.resources.pureInk - (def.cost.pureInk ?? 0),
-            cedarWood: prev.resources.cedarWood - (def.cost.cedarWood ?? 0),
-            vermilionSeals: prev.resources.vermilionSeals - (def.cost.vermilionSeals ?? 0),
-            blankScrolls: prev.resources.blankScrolls - (def.cost.blankScrolls ?? 0),
+      setSanctuary((prev) => ({
+        ...prev,
+        tutorialStep: prev.tutorialStep === 1 && buildingId === 'suzuri' ? 2 : prev.tutorialStep,
+        resources: {
+          pureInk: prev.resources.pureInk - (def.cost.pureInk ?? 0),
+          cedarWood: prev.resources.cedarWood - (def.cost.cedarWood ?? 0),
+          vermilionSeals: prev.resources.vermilionSeals - (def.cost.vermilionSeals ?? 0),
+          blankScrolls: prev.resources.blankScrolls - (def.cost.blankScrolls ?? 0),
+        },
+        buildings: [
+          ...prev.buildings,
+          {
+            instanceId: `b_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            buildingId,
+            row,
+            col,
+            level: 1,
+            placedAt: Date.now(),
           },
-          buildings: [
-            ...prev.buildings,
-            {
-              instanceId: `b_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-              buildingId,
-              row,
-              col,
-              level: 1,
-              placedAt: Date.now(),
-            },
-          ],
-        };
-      });
-      gainXp(15);
+        ],
+      }));
+      gainXp(10);
       return true;
     },
     [sanctuary.buildings, sanctuary.gridSize, sanctuary.scribeLevel, getBuildingCount, canAfford, gainXp]
@@ -514,11 +590,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const upgradePlacedBuilding = useCallback(
     (instanceId: string) => {
       const target = sanctuary.buildings.find((b) => b.instanceId === instanceId);
-      if (
-        !target ||
-        target.buildingId === 'ink_path' ||
-        target.buildingId === 'calligraphic_bridge'
-      ) {
+      if (!target || target.buildingId === 'ink_path' || target.buildingId === 'calligraphic_bridge') {
         return false;
       }
       const cost = getBuildingUpgradeCost(target);
@@ -538,7 +610,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
           b.instanceId === instanceId ? { ...b, level: nextLvl } : b
         ),
       }));
-      gainXp(15);
+      gainXp(10);
       return true;
     },
     [sanctuary.buildings, getBuildingUpgradeCost, canAfford, gainXp]
@@ -549,9 +621,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const target = sanctuary.buildings.find((b) => b.instanceId === instanceId);
       if (!target) return false;
       const others = sanctuary.buildings.filter((b) => b.instanceId !== instanceId);
-      if (!canPlaceFootprint(others, sanctuary.gridSize, target.buildingId, toRow, toCol)) {
-        return false;
-      }
+      if (!canPlaceFootprint(others, sanctuary.gridSize, target.buildingId, toRow, toCol)) return false;
       soundEngine.playBrushAndTaiko();
       setSanctuary((prev) => ({
         ...prev,
@@ -576,8 +646,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
           ...prev.resources,
           pureInk: prev.resources.pureInk + Math.floor((def.cost.pureInk ?? 0) * 0.8),
           cedarWood: prev.resources.cedarWood + Math.floor((def.cost.cedarWood ?? 0) * 0.8),
-          vermilionSeals:
-            prev.resources.vermilionSeals + Math.floor((def.cost.vermilionSeals ?? 0) * 0.8),
+          vermilionSeals: prev.resources.vermilionSeals + Math.floor((def.cost.vermilionSeals ?? 0) * 0.8),
         },
         buildings: prev.buildings.filter((b) => b.instanceId !== instanceId),
       };
@@ -609,10 +678,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setSanctuary((prev) => ({
       ...prev,
       gridSize: prev.gridSize + 1,
-      resources: {
-        ...prev.resources,
-        blankScrolls: prev.resources.blankScrolls - 1,
-      },
+      resources: { ...prev.resources, blankScrolls: prev.resources.blankScrolls - 1 },
     }));
     gainXp(25);
     return true;
@@ -649,10 +715,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
           cedarWood: prev.resources.cedarWood - cost.cedarWood,
           vermilionSeals: prev.resources.vermilionSeals - cost.vermilionSeals,
         },
-        cardRanks: {
-          ...prev.cardRanks,
-          [family]: nextRank,
-        },
+        cardRanks: { ...prev.cardRanks, [family]: nextRank },
       }));
       gainXp(15);
       return true;
@@ -660,20 +723,23 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [sanctuary.buildings, sanctuary.cardRanks, getUpgradeCost, canAfford, gainXp]
   );
 
-  // === HEROES & GACHA ===
+  // === HEROES, GACHA & FORGE ===
   const pullGacha = useCallback(
     (count: 1 | 10): GachaPullResult[] => {
       const isFree = count === 1 && sanctuary.freeGachaAvailable;
       const sealCost = isFree ? 0 : count === 1 ? 5 : 45;
       if (sanctuary.resources.vermilionSeals < sealCost) return [];
 
+      const luckMult =
+        Math.pow(2, sanctuary.celestialTalents?.gacha_luck ?? 0) *
+        (1 + (bonuses.gachaEpicLegBonusPct ?? 0) * 5);
       const results: GachaPullResult[] = [];
       const nextOwned = { ...sanctuary.ownedHeroes };
       const nextSquad = [...sanctuary.activeSquad];
 
       for (let i = 0; i < count; i++) {
         const guaranteeRarePlus = count === 10 && i === count - 1;
-        const heroId = rollGachaHero(guaranteeRarePlus);
+        const heroId = rollGachaHero(guaranteeRarePlus, luckMult);
         const alreadyOwned = Boolean(nextOwned[heroId]);
         if (alreadyOwned) {
           nextOwned[heroId] = {
@@ -684,9 +750,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         } else {
           nextOwned[heroId] = { level: 1, shards: 0 };
           const emptySlot = nextSquad.findIndex((s) => s === null);
-          if (emptySlot !== -1) {
-            nextSquad[emptySlot] = heroId;
-          }
+          if (emptySlot !== -1) nextSquad[emptySlot] = heroId;
           results.push({ heroId, isNew: true, shardsGained: 0, rarity: HEROES[heroId].rarity });
         }
       }
@@ -696,24 +760,29 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         ...prev,
         freeGachaAvailable: isFree ? false : prev.freeGachaAvailable,
         tutorialStep: prev.tutorialStep === 2 ? 3 : prev.tutorialStep,
-        resources: {
-          ...prev.resources,
-          vermilionSeals: prev.resources.vermilionSeals - sealCost,
-        },
+        stats: { ...prev.stats, totalGachaPulls: (prev.stats?.totalGachaPulls ?? 0) + count },
+        resources: { ...prev.resources, vermilionSeals: prev.resources.vermilionSeals - sealCost },
         ownedHeroes: nextOwned,
         activeSquad: nextSquad,
       }));
       gainXp(count === 10 ? 40 : 10);
       return results;
     },
-    [sanctuary.freeGachaAvailable, sanctuary.resources.vermilionSeals, sanctuary.ownedHeroes, sanctuary.activeSquad, gainXp]
+    [
+      sanctuary.freeGachaAvailable,
+      sanctuary.resources.vermilionSeals,
+      sanctuary.ownedHeroes,
+      sanctuary.activeSquad,
+      sanctuary.celestialTalents,
+      gainXp,
+    ]
   );
 
   const levelUpHero = useCallback(
     (heroId: HeroId) => {
       const owned = sanctuary.ownedHeroes[heroId];
       if (!owned || owned.level >= 100) return false;
-      const cost = getHeroLevelUpCost(heroId, owned.level);
+      const cost = getHeroLevelUpCost(heroId, owned.level, bonuses.heroUpgradeDiscountPct);
       if (!canAfford(cost)) return false;
 
       soundEngine.playSuzuMerge(2);
@@ -726,17 +795,15 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
             ...prev.resources,
             pureInk: prev.resources.pureInk - cost.pureInk,
             cedarWood: prev.resources.cedarWood - cost.cedarWood,
+            vermilionSeals: prev.resources.vermilionSeals - (cost.vermilionSeals ?? 0),
           },
-          ownedHeroes: {
-            ...prev.ownedHeroes,
-            [heroId]: { ...cur, level: Math.min(100, cur.level + 1) },
-          },
+          ownedHeroes: { ...prev.ownedHeroes, [heroId]: { ...cur, level: Math.min(100, cur.level + 1) } },
         };
       });
-      gainXp(8);
+      gainXp(6);
       return true;
     },
-    [sanctuary.ownedHeroes, canAfford, gainXp]
+    [sanctuary.ownedHeroes, bonuses.heroUpgradeDiscountPct, canAfford, gainXp]
   );
 
   const toggleSquadHero = useCallback((heroId: HeroId) => {
@@ -745,8 +812,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const next = [...prev.activeSquad];
       const existingIdx = next.indexOf(heroId);
       if (existingIdx !== -1) {
-        const activeCount = next.filter(Boolean).length;
-        if (activeCount <= 1) return prev; // Keep at least 1 hero in squad
+        if (next.filter(Boolean).length <= 1) return prev;
         next[existingIdx] = null;
       } else {
         const emptyIdx = next.findIndex((s) => s === null);
@@ -758,20 +824,167 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
   }, []);
 
+  const equipItem = useCallback((itemUid: string, heroId: HeroId) => {
+    soundEngine.playBrushAndTaiko();
+    setSanctuary((prev) => {
+      const target = prev.inventory.find((i) => i.uid === itemUid);
+      if (!target) return prev;
+      const slot = EQUIPMENT_TEMPLATES[target.templateId]?.slot;
+      return {
+        ...prev,
+        inventory: prev.inventory.map((it) => {
+          if (it.uid === itemUid) return { ...it, equippedHeroId: heroId };
+          if (it.equippedHeroId === heroId && EQUIPMENT_TEMPLATES[it.templateId]?.slot === slot) {
+            return { ...it, equippedHeroId: undefined };
+          }
+          return it;
+        }),
+      };
+    });
+  }, []);
+
+  const unequipItem = useCallback((itemUid: string) => {
+    setSanctuary((prev) => ({
+      ...prev,
+      inventory: prev.inventory.map((it) => (it.uid === itemUid ? { ...it, equippedHeroId: undefined } : it)),
+    }));
+  }, []);
+
+  const reinforceEquipment = useCallback(
+    (itemUid: string) => {
+      const item = sanctuary.inventory.find((i) => i.uid === itemUid);
+      if (!item || item.level >= 15) return false;
+      const disc = Math.max(0.5, 1 - (bonuses.forgeDiscountPct ?? 0));
+      const cost = {
+        pureInk: Math.round(20 * Math.pow(1.3, item.level) * disc),
+        cedarWood: Math.round(15 * Math.pow(1.28, item.level) * disc),
+      };
+      if (!canAfford(cost)) return false;
+
+      soundEngine.playSuzuMerge(2);
+      setSanctuary((prev) => ({
+        ...prev,
+        stats: { ...prev.stats, totalEquipForged: (prev.stats?.totalEquipForged ?? 0) + 1 },
+        resources: {
+          ...prev.resources,
+          pureInk: prev.resources.pureInk - cost.pureInk,
+          cedarWood: prev.resources.cedarWood - cost.cedarWood,
+        },
+        inventory: prev.inventory.map((it) => (it.uid === itemUid ? { ...it, level: it.level + 1 } : it)),
+      }));
+      return true;
+    },
+    [sanctuary.inventory, canAfford]
+  );
+
+  const fuseEquipment = useCallback((templateId: string, rarity: HeroRarity) => {
+    const rIdx = RARITY_ORDER.indexOf(rarity);
+    if (rIdx < 0 || rIdx >= RARITY_ORDER.length - 1) return false;
+    const nextRarity = RARITY_ORDER[rIdx + 1];
+
+    let fused = false;
+    setSanctuary((prev) => {
+      const matches = prev.inventory.filter(
+        (i) => i.templateId === templateId && i.rarity === rarity && !i.equippedHeroId
+      );
+      if (matches.length < 3) return prev;
+      fused = true;
+      const toRemove = new Set(matches.slice(0, 3).map((m) => m.uid));
+      const newItem = {
+        uid: `eq_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        templateId,
+        rarity: nextRarity,
+        level: 0,
+      };
+      soundEngine.playPentatonicFanfare();
+      return {
+        ...prev,
+        stats: { ...prev.stats, totalEquipForged: (prev.stats?.totalEquipForged ?? 0) + 1 },
+        inventory: [...prev.inventory.filter((i) => !toRemove.has(i.uid)), newItem],
+      };
+    });
+    return fused;
+  }, []);
+
+  // === ACHIEVEMENTS & PRESTIGE ===
+  const claimAchievement = useCallback(
+    (achievementId: string) => {
+      const def = ACHIEVEMENTS.find((a) => a.id === achievementId);
+      if (!def || sanctuary.claimedAchievements.includes(achievementId)) return false;
+      const { current, target } = def.check(sanctuary);
+      if (current < target) return false;
+
+      soundEngine.playPentatonicFanfare();
+      setSanctuary((prev) => ({
+        ...prev,
+        claimedAchievements: [...prev.claimedAchievements, achievementId],
+        resources: {
+          ...prev.resources,
+          vermilionSeals: prev.resources.vermilionSeals + def.rewardSeals,
+        },
+      }));
+      return true;
+    },
+    [sanctuary]
+  );
+
+  const buyCelestialTalent = useCallback((talentId: CelestialTalentId) => {
+    const def = CELESTIAL_TALENTS.find((t) => t.id === talentId);
+    if (!def) return false;
+    let bought = false;
+    setSanctuary((prev) => {
+      const curLvl = prev.celestialTalents?.[talentId] ?? 0;
+      if (curLvl >= def.maxLevel) return prev;
+      const cost = Math.round(def.baseCost * Math.pow(1.7, curLvl));
+      if (prev.celestialInk < cost) return prev;
+      bought = true;
+      soundEngine.playSuzuMerge(3);
+      return {
+        ...prev,
+        celestialInk: prev.celestialInk - cost,
+        celestialTalents: { ...prev.celestialTalents, [talentId]: curLvl + 1 },
+      };
+    });
+    return bought;
+  }, []);
+
+  const performPrestige = useCallback(() => {
+    const baseReward = getPrestigeRewardCelestialInk(sanctuary.highestStageReached);
+    const reward = Math.round(baseReward * (bonuses.celestialPagodaMult ?? 1));
+    if (reward <= 0) return false;
+
+    soundEngine.playPentatonicFanfare();
+    afkCombatRef.current = null;
+    setExpedition(createInitialExpedition(1, 'campaign'));
+    setMode('sanctuary');
+
+    setSanctuary((prev) => {
+      const startBonus = 1 + (prev.celestialTalents?.start_stage ?? 0) * 10;
+      return {
+        ...prev,
+        gridSize: 6,
+        buildings: INITIAL_SANCTUARY.buildings.map((b) => ({ ...b, placedAt: Date.now() })),
+        resources: {
+          pureInk: 100,
+          cedarWood: 85,
+          vermilionSeals: prev.resources.vermilionSeals + 5,
+          blankScrolls: 0,
+        },
+        highestStageReached: startBonus,
+        celestialInk: prev.celestialInk + reward,
+        stats: { ...prev.stats, totalPrestiges: (prev.stats?.totalPrestiges ?? 0) + 1 },
+      };
+    });
+    return true;
+  }, [sanctuary.highestStageReached]);
+
   // === TUTORIAL & RESET ===
-  const advanceFromPreamble = useCallback(() => {
-    setSanctuary((prev) => ({ ...prev, tutorialStep: 1 }));
-  }, []);
-
-  const skipTutorial = useCallback(() => {
-    setSanctuary((prev) => ({ ...prev, tutorialStep: -1 }));
-  }, []);
-
+  const advanceFromPreamble = useCallback(() => setSanctuary((p) => ({ ...p, tutorialStep: 1 })), []);
+  const skipTutorial = useCallback(() => setSanctuary((p) => ({ ...p, tutorialStep: -1 })), []);
   const restartTutorial = useCallback(() => {
-    setSanctuary((prev) => ({ ...prev, tutorialStep: 0 }));
+    setSanctuary((p) => ({ ...p, tutorialStep: 0 }));
     setMode('sanctuary');
   }, []);
-
   const completeTutorialFinalStep = useCallback(() => {
     soundEngine.playPentatonicFanfare();
     setSanctuary((prev) => ({
@@ -789,14 +1002,14 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const resetSave = useCallback(() => {
     localStorage.removeItem(STORAGE_KEY);
     setSanctuary(INITIAL_SANCTUARY);
-    setExpedition(createInitialExpedition(1));
+    setExpedition(createInitialExpedition(1, 'campaign'));
     afkCombatRef.current = null;
     setMode('sanctuary');
   }, []);
 
-  // === INFINITE AFK SQUAD EXPEDITION ===
+  // === INFINITE AFK SQUAD CAMPAIGN & 3 SPECIAL DUNGEONS ===
   const startExpedition = useCallback(
-    (startStage = 1) => {
+    (startStage = 1, dungeonMode: DungeonMode = 'campaign') => {
       const squad = sanctuary.activeSquad.filter((id): id is HeroId => Boolean(id));
       const finalSquad: HeroId[] = squad.length > 0 ? squad : ['kenta'];
       const initialPowers: (EquippedPower | null)[] = [
@@ -813,7 +1026,10 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         finalSquad,
         sanctuary.ownedHeroes,
         bonuses,
-        initialPowers
+        initialPowers,
+        dungeonMode,
+        sanctuary.inventory,
+        sanctuary.celestialTalents
       );
       afkCombatRef.current = sim;
 
@@ -824,24 +1040,28 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         tutorialStep: prev.tutorialStep === 3 ? 4 : prev.tutorialStep,
       }));
       setExpedition({
-        ...createInitialExpedition(Math.max(1, startStage)),
+        ...createInitialExpedition(Math.max(1, startStage), dungeonMode),
         active: true,
         powerSlots: initialPowers,
         harmony: bonuses.startingHarmonyBonus,
       });
       setMode('expedition');
     },
-    [sanctuary.activeSquad, sanctuary.ownedHeroes, bonuses]
+    [sanctuary.activeSquad, sanctuary.ownedHeroes, sanctuary.inventory, sanctuary.celestialTalents, bonuses]
   );
 
-  // Sync powers & sanctuary bonuses into live AFK simulation
   useEffect(() => {
     if (afkCombatRef.current) {
-      afkCombatRef.current.updateContext(sanctuary.ownedHeroes, bonuses, expedition.powerSlots);
+      afkCombatRef.current.updateContext(
+        sanctuary.ownedHeroes,
+        bonuses,
+        expedition.powerSlots,
+        sanctuary.inventory,
+        sanctuary.celestialTalents
+      );
     }
-  }, [sanctuary.ownedHeroes, bonuses, expedition.powerSlots]);
+  }, [sanctuary.ownedHeroes, sanctuary.inventory, sanctuary.celestialTalents, bonuses, expedition.powerSlots]);
 
-  // Main 60fps AFK simulation loop
   useEffect(() => {
     if (!expedition.active || mode !== 'expedition') return;
 
@@ -856,7 +1076,8 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     let accRunXp = 0;
     let accMasterXp = 0;
     let accKills = 0;
-    let clearedStageInfo: { stage: number; isBoss: boolean } | null = null;
+    let accDrops: ReturnType<typeof rollEquipmentDrop>[] = [];
+    let clearedStageInfo: { stage: number; isBoss: boolean; dungeonMode: DungeonMode } | null = null;
 
     const tick = (now: number) => {
       const rawDt = Math.min(0.05, (now - lastTime) / 1000);
@@ -880,6 +1101,12 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
             accRunXp += r.runXp;
             accMasterXp += r.masterXp;
             accKills += 1;
+            if (Math.random() < r.equipDropChance) {
+              const liveSt = afkCombatRef.current?.getSnapshot().stage ?? 1;
+              accDrops.push(
+                rollEquipmentDrop(liveSt, (sanctuary.celestialTalents?.equip_loot ?? 0) * 6)
+              );
+            }
           },
           onStageCleared: (info) => {
             accSeals += info.bonusSeals;
@@ -888,7 +1115,19 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
             clearedStageInfo = {
               stage: info.stage,
               isBoss: info.isMiniBoss || info.isLegendaryBoss,
+              dungeonMode: info.dungeonMode,
             };
+          },
+          onDungeonTimerEnd: () => {
+            soundEngine.playPentatonicFanfare();
+            setSanctuary((prev) => ({
+              ...prev,
+              stats: {
+                ...prev.stats,
+                totalDungeonsCleared: (prev.stats?.totalDungeonsCleared ?? 0) + 1,
+              },
+            }));
+            setExpedition((prev) => ({ ...prev, status: 'act_victory' }));
           },
           onSquadDefeated: () => {
             soundEngine.playBossRoar();
@@ -906,6 +1145,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const pRunXp = accRunXp;
           const pMasterXp = accMasterXp;
           const pKills = accKills;
+          const pDrops = accDrops;
           const pClear = clearedStageInfo;
 
           accInk = 0;
@@ -915,15 +1155,27 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
           accRunXp = 0;
           accMasterXp = 0;
           accKills = 0;
+          accDrops = [];
           clearedStageInfo = null;
 
-          // Immediately credit Sanctuary resources & Stage Record so AFK farming is always safe!
-          if (pInk > 0 || pWood > 0 || pSeals > 0 || pScrolls > 0 || pKills > 0 || pClear) {
+          if (pInk > 0 || pWood > 0 || pSeals > 0 || pScrolls > 0 || pKills > 0 || pClear || pDrops.length > 0) {
             setSanctuary((prev) => ({
               ...prev,
-              highestStageReached: pClear
-                ? Math.max(prev.highestStageReached, pClear.stage + 1)
-                : prev.highestStageReached,
+              highestStageReached:
+                pClear && pClear.dungeonMode === 'campaign'
+                  ? Math.max(prev.highestStageReached, pClear.stage + 1)
+                  : prev.highestStageReached,
+              stats: {
+                ...prev.stats,
+                bossTowerRecord:
+                  pClear && pClear.dungeonMode === 'boss_tower'
+                    ? Math.max(prev.stats?.bossTowerRecord ?? 0, pClear.stage)
+                    : prev.stats?.bossTowerRecord ?? 0,
+              },
+              inventory:
+                pDrops.length > 0
+                  ? [...prev.inventory, ...pDrops].slice(-60)
+                  : prev.inventory,
               totalEnemiesDefeated: prev.totalEnemiesDefeated + pKills,
               resources: {
                 pureInk: prev.resources.pureInk + pInk,
@@ -935,7 +1187,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
           }
           if (pMasterXp > 0) gainXp(pMasterXp);
 
-          const liveStage = afkCombatRef.current?.getSnapshot().stage ?? expedition.stage;
+          const snapNow = afkCombatRef.current?.getSnapshot();
 
           setExpedition((prev) => {
             if (prev.status !== 'fighting') return prev;
@@ -954,7 +1206,6 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
               const choices = rollPowerChoices(3);
 
               if (prev.autoChoiceEnabled) {
-                // Pure AFK Auto-Choice: prefer matching existing power to merge, else first choice
                 const existingIds = new Set(
                   nextPowerSlots.filter((s): s is EquippedPower => Boolean(s)).map((s) => s.powerId)
                 );
@@ -963,10 +1214,17 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 const merged = mergeAllIdenticalPowers(added.nextSlots);
                 nextPowerSlots = merged.nextSlots;
                 nextHarmony = Math.min(100, nextHarmony + 15);
-                setLastFusionNotice({
-                  text: `Auto : ${added.notice}`,
-                  timestamp: Date.now(),
-                });
+                if (merged.merges > 0) {
+                  setSanctuary((s) => ({
+                    ...s,
+                    stats: {
+                      ...s.stats,
+                      totalFusions: (s.stats?.totalFusions ?? 0) + merged.merges,
+                      maxPowerRank: Math.max(s.stats?.maxPowerRank ?? 1, merged.highestRank),
+                    },
+                  }));
+                }
+                setLastFusionNotice({ text: `Auto : ${added.notice}`, timestamp: Date.now() });
               } else {
                 nextPending = choices;
                 nextStatus = 'blessing_choice';
@@ -975,7 +1233,8 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
             return {
               ...prev,
-              stage: liveStage,
+              stage: snapNow?.stage ?? prev.stage,
+              timeRemaining: snapNow?.timeRemaining,
               runLevel: nextRunLvl,
               runXp: nextRunXp,
               runXpToNext: nextRunToNext,
@@ -983,6 +1242,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
               pendingPowerChoices: nextPending,
               status: nextStatus,
               harmony: nextHarmony,
+              droppedItemsCount: prev.droppedItemsCount + pDrops.length,
               stageClearBanner: pClear
                 ? { stage: pClear.stage, isBoss: pClear.isBoss, timestamp: Date.now() }
                 : prev.stageClearBanner,
@@ -1010,6 +1270,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     expedition.stage,
     mode,
     bonuses.harmonyGainMult,
+    sanctuary.celestialTalents,
     gainXp,
   ]);
 
@@ -1050,8 +1311,8 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
           return { ...prev, powerSlots: next };
         }
 
-        if (src.powerId === dst.powerId && src.rank === dst.rank && src.rank < 4) {
-          const nextRank = (src.rank + 1) as 1 | 2 | 3 | 4;
+        if (src.powerId === dst.powerId && src.rank === dst.rank && src.rank < 5) {
+          const nextRank = (src.rank + 1) as 1 | 2 | 3 | 4 | 5;
           next[toIdx] = { ...dst, rank: nextRank };
           next[fromIdx] = null;
           outcome = 'fused';
@@ -1061,12 +1322,16 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
             timestamp: Date.now(),
           });
           setLastFusedSlot({ idx: toIdx, timestamp: Date.now() });
-          gainXp(5);
-          return {
-            ...prev,
-            harmony: Math.min(100, prev.harmony + 25),
-            powerSlots: next,
-          };
+          setSanctuary((s) => ({
+            ...s,
+            stats: {
+              ...s.stats,
+              totalFusions: (s.stats?.totalFusions ?? 0) + 1,
+              maxPowerRank: Math.max(s.stats?.maxPowerRank ?? 1, nextRank),
+            },
+          }));
+          gainXp(3);
+          return { ...prev, harmony: Math.min(100, prev.harmony + 25), powerSlots: next };
         }
 
         next[toIdx] = src;
@@ -1082,7 +1347,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const fuseAllPowers = useCallback(() => {
     let total = 0;
     setExpedition((prev) => {
-      const { nextSlots, merges, lastIdx } = mergeAllIdenticalPowers(prev.powerSlots);
+      const { nextSlots, merges, lastIdx, highestRank } = mergeAllIdenticalPowers(prev.powerSlots);
       total = merges;
       if (merges > 0) {
         soundEngine.playSuzuMerge(3);
@@ -1091,12 +1356,16 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
           timestamp: Date.now(),
         });
         if (lastIdx >= 0) setLastFusedSlot({ idx: lastIdx, timestamp: Date.now() });
-        gainXp(5 * merges);
-        return {
-          ...prev,
-          powerSlots: nextSlots,
-          harmony: Math.min(100, prev.harmony + merges * 20),
-        };
+        setSanctuary((s) => ({
+          ...s,
+          stats: {
+            ...s.stats,
+            totalFusions: (s.stats?.totalFusions ?? 0) + merges,
+            maxPowerRank: Math.max(s.stats?.maxPowerRank ?? 1, highestRank),
+          },
+        }));
+        gainXp(3 * merges);
+        return { ...prev, powerSlots: nextSlots, harmony: Math.min(100, prev.harmony + merges * 20) };
       }
       return prev;
     });
@@ -1115,7 +1384,6 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const toggleAutoChoice = useCallback(() => {
     setExpedition((prev) => {
       const nextAuto = !prev.autoChoiceEnabled;
-      // If toggling ON while a modal choice is pending, auto-pick immediately!
       if (nextAuto && prev.pendingPowerChoices && prev.pendingPowerChoices.length > 0) {
         const added = addOrMergePowerIntoSlots(prev.powerSlots, prev.pendingPowerChoices[0]);
         const merged = mergeAllIdenticalPowers(added.nextSlots);
@@ -1140,13 +1408,13 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const retreatExpedition = useCallback(() => {
     afkCombatRef.current = null;
-    setExpedition(createInitialExpedition(1));
+    setExpedition(createInitialExpedition(1, 'campaign'));
     setMode('sanctuary');
   }, []);
 
   const finishExpeditionModal = useCallback(() => {
     afkCombatRef.current = null;
-    setExpedition(createInitialExpedition(1));
+    setExpedition(createInitialExpedition(1, 'campaign'));
     setMode('sanctuary');
   }, []);
 
@@ -1174,6 +1442,17 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         pullGacha,
         levelUpHero,
         toggleSquadHero,
+        equipItem,
+        unequipItem,
+        reinforceEquipment,
+        fuseEquipment,
+        endgameModalTab,
+        openEndgameModal,
+        closeEndgameModal,
+        claimAchievement,
+        buyCelestialTalent,
+        performPrestige,
+        claimableAchievementsCount,
         canAfford,
         getBuildingCount,
         placeBuilding,

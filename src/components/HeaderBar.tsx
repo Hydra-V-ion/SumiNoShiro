@@ -15,6 +15,7 @@ import {
   Shield,
   Sparkles,
   Swords,
+  Trophy,
   Users,
   Volume2,
   VolumeX,
@@ -33,6 +34,8 @@ export const HeaderBar: React.FC = () => {
     startExpedition,
     openGuide,
     openHeroesModal,
+    openEndgameModal,
+    claimableAchievementsCount,
     resetSave,
   } = useGame();
 
@@ -239,6 +242,21 @@ export const HeaderBar: React.FC = () => {
 
             <button
               type="button"
+              onClick={() => openEndgameModal('achievements')}
+              className="relative flex px-3 py-1.5 text-sm font-display font-bold border border-[#161616]/35 bg-[#FAF6EE] text-[#161616] hover:bg-[#161616] hover:text-[#FAF8F5] shadow-[0_2px_8px_rgba(22,22,22,0.06)] items-center gap-1.5 cursor-pointer"
+              title="Hauts Faits & Prestige Céleste"
+            >
+              <Trophy className="w-4 h-4 text-[#B47B2B]" />
+              Succès
+              {claimableAchievementsCount > 0 && (
+                <span className="px-1.5 py-0 bg-[#C81D25] text-[#FAF8F5] text-xs font-mono-stats">
+                  {claimableAchievementsCount}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
               onClick={() => setGrimoireOpen(true)}
               className="flex px-3 py-1.5 text-sm font-display font-bold border border-[#161616]/35 bg-[#FAF6EE] text-[#161616] hover:bg-[#161616] hover:text-[#FAF8F5] shadow-[0_2px_8px_rgba(22,22,22,0.06)] items-center gap-1.5 cursor-pointer"
             >
@@ -403,6 +421,25 @@ export const HeaderBar: React.FC = () => {
               >
                 <Users className="w-4 h-4 text-[#C81D25]" />
                 Héros & Invocation ({sanctuary.activeSquad.filter(Boolean).length}/5)
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  openEndgameModal('achievements');
+                }}
+                className="w-full min-h-[44px] px-3 py-2 text-sm font-display font-bold border border-[#161616]/35 bg-[#EFE8D8] flex items-center justify-between gap-2"
+              >
+                <span className="flex items-center gap-2">
+                  <Trophy className="w-4 h-4 text-[#B47B2B]" />
+                  Hauts Faits & Prestige
+                </span>
+                {claimableAchievementsCount > 0 && (
+                  <span className="px-1.5 py-0.5 bg-[#C81D25] text-[#FAF8F5] text-xs font-mono-stats">
+                    {claimableAchievementsCount}
+                  </span>
+                )}
               </button>
 
               <button

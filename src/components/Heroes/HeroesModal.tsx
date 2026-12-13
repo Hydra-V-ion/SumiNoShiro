@@ -1,15 +1,26 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useGame } from '../../context/GameContext';
+import { EQUIPMENT_TEMPLATES } from '../../data/endgameData';
 import {
+  computeSquadSynergies,
+  ELEMENT_META,
+  getEquipmentItemStats,
   getHeroEffectiveStats,
   getHeroLevelUpCost,
   HERO_ORDER,
   HEROES,
   RARITY_META,
+  RARITY_ORDER,
 } from '../../data/heroesData';
-import { GachaPullResult, HeroId } from '../../types/game';
-import { ArrowUpCircle, Check, Lock, Sparkles, Swords, Users, X } from 'lucide-react';
+import { EquipSlot, GachaPullResult, HeroId, HeroRarity } from '../../types/game';
+import { ArrowUpCircle, Check, Combine, Hammer, Lock, Sparkles, Swords, Users, X } from 'lucide-react';
+
+const SLOT_LABELS: Record<EquipSlot, string> = {
+  weapon: 'Arme',
+  armor: 'Armure',
+  talisman: 'Talisman',
+};
 
 export const HeroesModal: React.FC = () => {
   const {
@@ -23,15 +34,42 @@ export const HeroesModal: React.FC = () => {
     pullGacha,
     levelUpHero,
     toggleSquadHero,
+    equipItem,
+    unequipItem,
+    reinforceEquipment,
+    fuseEquipment,
   } = useGame();
 
   const [pullResults, setPullResults] = useState<GachaPullResult[] | null>(null);
   const [revealKey, setRevealKey] = useState(0);
+  const [forgeHeroId, setForgeHeroId] = useState<HeroId>('kenta');
+
+  const activeSquadIds = useMemo(
+    () => sanctuary.activeSquad.filter((id): id is HeroId => Boolean(id)),
+    [sanctuary.activeSquad]
+  );
+  const activeSynergies = useMemo(() => computeSquadSynergies(activeSquadIds), [activeSquadIds]);
+
+  const fuseableGroups = useMemo(() => {
+    const counts = new Map<string, { templateId: string; rarity: HeroRarity; count: number }>();
+    for (const item of sanctuary.inventory) {
+      if (item.equippedHeroId) continue;
+      if (item.rarity === 'mythic') continue;
+      const key = `${item.templateId}__${item.rarity}`;
+      const existing = counts.get(key);
+      if (existing) existing.count += 1;
+      else counts.set(key, { templateId: item.templateId, rarity: item.rarity, count: 1 });
+    }
+    return Array.from(counts.values()).filter((g) => g.count >= 3);
+  }, [sanctuary.inventory]);
 
   if (!heroesModalOpen || typeof document === 'undefined') return null;
 
-  const activeSquadIds = sanctuary.activeSquad.filter((id): id is HeroId => Boolean(id));
-  const ownedCount = Object.keys(sanctuary.ownedHeroes).length;
+  const ownedIds = HERO_ORDER.filter((id) => Boolean(sanctuary.ownedHeroes[id]));
+  const selectedForgeHero: HeroId = sanctuary.ownedHeroes[forgeHeroId] ? forgeHeroId : ownedIds[0] ?? 'kenta';
+  const heroEquipped = sanctuary.inventory.filter((i) => i.equippedHeroId === selectedForgeHero);
+  const celAtk = (sanctuary.celestialTalents?.hero_atk ?? 0) * 0.4;
+  const celHp = (sanctuary.celestialTalents?.hero_hp ?? 0) * 0.4;
 
   const handlePull = (count: 1 | 10) => {
     const res = pullGacha(count);
@@ -57,12 +95,12 @@ export const HeroesModal: React.FC = () => {
             <Users className="w-5 h-5 text-[#B47B2B] shrink-0" />
             <div className="min-w-0">
               <h2 className="font-display text-lg sm:text-2xl font-bold tracking-wide truncate">
-                PAVILLON DES LÉGENDES
+                PAVILLON DES LÉGENDES & FORGE
               </h2>
               <p className="text-xs sm:text-sm text-[#EAE2D3]">
-                Escouade : <strong>{activeSquadIds.length}/5</strong> · Collection :{' '}
-                <strong>{ownedCount}/{HERO_ORDER.length}</strong> ·{' '}
-                <span className="text-[#C81D25] font-bold">印 {sanctuary.resources.vermilionSeals}</span>
+                Escouade : <strong>{activeSquadIds.length}/5</strong> · Héros :{' '}
+                <strong>{ownedIds.length}/{HERO_ORDER.length}</strong> · Inventaire :{' '}
+                <strong>{sanctuary.inventory.length}</strong>
               </p>
             </div>
           </div>
@@ -77,11 +115,11 @@ export const HeroesModal: React.FC = () => {
         </div>
 
         {/* Tab Bar */}
-        <div className="shrink-0 bg-[#EAE2D3] border-b border-[#161616]/25 px-3 sm:px-5 py-2 flex items-center gap-2">
+        <div className="shrink-0 bg-[#EAE2D3] border-b border-[#161616]/25 px-3 sm:px-5 py-2 flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar">
           <button
             type="button"
             onClick={() => openHeroesModal('squad')}
-            className={`px-3.5 py-1.5 text-sm font-display font-bold border flex items-center gap-1.5 cursor-pointer ${
+            className={`px-3 py-1.5 text-xs sm:text-sm font-display font-bold border flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
               heroesModalTab === 'squad'
                 ? 'bg-[#161616] text-[#FAF8F5] border-[#161616]'
                 : 'bg-[#F4EFE6] text-[#161616] border-[#161616]/30'
@@ -93,7 +131,7 @@ export const HeroesModal: React.FC = () => {
           <button
             type="button"
             onClick={() => openHeroesModal('gacha')}
-            className={`px-3.5 py-1.5 text-sm font-display font-bold border flex items-center gap-1.5 cursor-pointer ${
+            className={`px-3 py-1.5 text-xs sm:text-sm font-display font-bold border flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
               heroesModalTab === 'gacha'
                 ? 'bg-[#C81D25] text-[#FAF8F5] border-[#8A1117]'
                 : 'bg-[#F4EFE6] text-[#161616] border-[#161616]/30'
@@ -102,35 +140,63 @@ export const HeroesModal: React.FC = () => {
             <Sparkles className="w-4 h-4" />
             Invocation (Gacha)
             {sanctuary.freeGachaAvailable && (
-              <span className="px-1.5 py-0.5 bg-[#B47B2B] text-[#FAF8F5] text-xs font-mono-stats">
+              <span className="px-1.5 py-0.5 bg-[#B47B2B] text-[#FAF8F5] text-[10px] font-mono-stats">
                 GRATUIT
               </span>
             )}
+          </button>
+          <button
+            type="button"
+            onClick={() => openHeroesModal('forge')}
+            className={`px-3 py-1.5 text-xs sm:text-sm font-display font-bold border flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+              heroesModalTab === 'forge'
+                ? 'bg-[#B47B2B] text-[#FAF8F5] border-[#161616]'
+                : 'bg-[#F4EFE6] text-[#161616] border-[#161616]/30'
+            }`}
+          >
+            <Hammer className="w-4 h-4" />
+            Forge & Équipement ({sanctuary.inventory.length})
           </button>
         </div>
 
         {/* Scrollable Content */}
         <div className="flex-1 overflow-y-auto overscroll-contain p-3 sm:p-5 space-y-4">
+          {/* === TAB 1: SQUAD & 25-HERO ROSTER === */}
           {heroesModalTab === 'squad' && (
             <>
-              {/* Active 5-Hero Squad Slots */}
-              <div className="bg-[#EFE8D8] border border-[#161616]/30 p-3">
-                <div className="text-sm font-display font-bold uppercase mb-2 flex items-center justify-between">
+              <div className="bg-[#EFE8D8] border border-[#161616]/30 p-3 space-y-2">
+                <div className="text-sm font-display font-bold uppercase flex flex-wrap items-center justify-between gap-2">
                   <span>Escouade Active ({activeSquadIds.length} / 5 Héros)</span>
-                  <span className="text-xs font-mono-stats text-[#292524]">
-                    Combat 100% Automatique AFK
-                  </span>
+                  <div className="flex flex-wrap items-center gap-1">
+                    {activeSynergies.length > 0 ? (
+                      activeSynergies.map((syn) => (
+                        <span
+                          key={syn.id}
+                          className="px-2 py-0.5 bg-[#161616] text-[#B47B2B] text-xs font-mono-stats font-bold"
+                          title={syn.description}
+                        >
+                          ★ {syn.name}
+                        </span>
+                      ))
+                    ) : (
+                      <span className="text-xs font-mono-stats text-[#57534E]">
+                        Astuce : combinez 3+ même Élément ou Musashi + Kojirō pour des Synergies !
+                      </span>
+                    )}
+                  </div>
                 </div>
+
                 <div className="grid grid-cols-5 gap-1.5 sm:gap-2.5">
                   {sanctuary.activeSquad.map((hId, slotIdx) => {
                     const def = hId ? HEROES[hId] : null;
                     const owned = hId ? sanctuary.ownedHeroes[hId] : undefined;
                     const rar = def ? RARITY_META[def.rarity] : null;
+                    const el = def ? ELEMENT_META[def.element] : null;
                     return (
                       <div
                         key={slotIdx}
                         onClick={() => hId && toggleSquadHero(hId)}
-                        className={`p-1.5 sm:p-2 border-2 text-center flex flex-col items-center justify-between min-h-[78px] sm:min-h-[92px] ${
+                        className={`p-1.5 sm:p-2 border-2 text-center flex flex-col items-center justify-between min-h-[82px] sm:min-h-[96px] ${
                           def && rar
                             ? 'bg-[#FAF6EE] cursor-pointer hover:brightness-95'
                             : 'bg-[#F4EFE6]/60 border-dashed border-[#161616]/30'
@@ -138,7 +204,7 @@ export const HeroesModal: React.FC = () => {
                         style={rar ? { borderColor: rar.border } : undefined}
                         title={def ? 'Cliquer pour retirer de l’escouade' : 'Emplacement libre'}
                       >
-                        {def && rar && owned ? (
+                        {def && rar && owned && el ? (
                           <>
                             <span
                               className="w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center font-display text-base sm:text-lg font-bold text-[#FAF8F5]"
@@ -146,11 +212,11 @@ export const HeroesModal: React.FC = () => {
                             >
                               {def.kanji}
                             </span>
-                            <div className="text-[11px] sm:text-xs font-display font-bold leading-tight line-clamp-1 mt-1">
+                            <div className="text-[11px] sm:text-xs font-display font-bold leading-tight line-clamp-1 mt-0.5">
                               {def.name.split(' ')[0]}
                             </div>
                             <div className="text-[10px] sm:text-xs font-mono-stats font-bold text-[#292524]">
-                              Niv.{owned.level}
+                              N.{owned.level} · <span style={{ color: el.color }}>{el.kanji}</span>
                             </div>
                           </>
                         ) : (
@@ -164,20 +230,26 @@ export const HeroesModal: React.FC = () => {
                 </div>
               </div>
 
-              {/* Full Hero Roster */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {HERO_ORDER.map((heroId) => {
                   const def = HEROES[heroId];
                   const rar = RARITY_META[def.rarity];
+                  const el = ELEMENT_META[def.element];
                   const owned = sanctuary.ownedHeroes[heroId];
                   const inSquad = sanctuary.activeSquad.includes(heroId);
+                  const gear = sanctuary.inventory.filter((i) => i.equippedHeroId === heroId);
                   const stats = getHeroEffectiveStats(
                     heroId,
                     owned,
                     bonuses.globalUnitHpBonusPct,
-                    bonuses.meleeDamageBonusPct
+                    bonuses.meleeDamageBonusPct,
+                    gear,
+                    celAtk,
+                    celHp
                   );
-                  const upCost = owned ? getHeroLevelUpCost(heroId, owned.level) : null;
+                  const upCost = owned
+                    ? getHeroLevelUpCost(heroId, owned.level, bonuses.heroUpgradeDiscountPct)
+                    : null;
                   const canLevel = Boolean(owned && upCost && owned.level < 100 && canAfford(upCost));
 
                   return (
@@ -200,21 +272,33 @@ export const HeroesModal: React.FC = () => {
                             <span className="font-display font-bold text-base leading-tight">
                               {def.name}
                             </span>
-                            <span
-                              className="px-1.5 py-0.5 text-xs font-mono-stats font-bold text-[#FAF8F5]"
-                              style={{ backgroundColor: rar.color }}
-                            >
-                              {rar.label}
-                              {def.isHistorical ? ' · Historique' : ''}
-                            </span>
+                            <div className="flex items-center gap-1">
+                              <span
+                                className="px-1.5 py-0.5 text-[11px] font-mono-stats font-bold text-[#FAF8F5]"
+                                style={{ backgroundColor: el.color }}
+                              >
+                                {el.kanji} {el.label}
+                              </span>
+                              <span
+                                className="px-1.5 py-0.5 text-[11px] font-mono-stats font-bold text-[#FAF8F5]"
+                                style={{ backgroundColor: rar.color }}
+                              >
+                                {rar.label}
+                              </span>
+                            </div>
                           </div>
                           <div className="text-xs font-mono-stats text-[#292524] mt-0.5">
                             {owned ? (
                               <>
                                 <strong>Niv.{owned.level}</strong> · ❤️ {stats.hp} · ⚔️ {stats.atk}
+                                {gear.length > 0 && (
+                                  <span className="ml-1.5 text-[#2E4A62] font-bold">
+                                    · ⚔ {gear.length}/3 Équip.
+                                  </span>
+                                )}
                                 {owned.shards > 0 && (
                                   <span className="ml-1.5 text-[#B47B2B] font-bold">
-                                    · ★ {owned.shards} Frag.
+                                    · ★ {owned.shards}
                                   </span>
                                 )}
                               </>
@@ -234,7 +318,7 @@ export const HeroesModal: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => toggleSquadHero(heroId)}
-                            className={`px-3 py-1.5 text-xs sm:text-sm font-display font-bold border border-[#161616] flex items-center gap-1 cursor-pointer ${
+                            className={`px-2.5 py-1.5 text-xs sm:text-sm font-display font-bold border border-[#161616] flex items-center gap-1 cursor-pointer ${
                               inSquad
                                 ? 'bg-[#161616] text-[#FAF8F5]'
                                 : 'bg-[#F4EFE6] text-[#161616] hover:bg-[#EAE2D3]'
@@ -242,7 +326,7 @@ export const HeroesModal: React.FC = () => {
                           >
                             {inSquad ? (
                               <>
-                                <Check className="w-3.5 h-3.5" /> En Escouade
+                                <Check className="w-3.5 h-3.5" /> Équipe
                               </>
                             ) : (
                               '+ Équiper'
@@ -253,14 +337,15 @@ export const HeroesModal: React.FC = () => {
                             type="button"
                             disabled={!canLevel}
                             onClick={() => levelUpHero(heroId)}
-                            className={`flex-1 px-2.5 py-1.5 text-xs sm:text-sm font-mono-stats font-bold border border-[#161616] flex items-center justify-center gap-1 ${
+                            className={`flex-1 px-2 py-1.5 text-xs sm:text-sm font-mono-stats font-bold border border-[#161616] flex items-center justify-center gap-1 ${
                               canLevel
                                 ? 'bg-[#C81D25] text-[#FAF8F5] hover:brightness-110 cursor-pointer'
                                 : 'bg-[#EAE2D3] text-[#292524] opacity-65 cursor-not-allowed'
                             }`}
                           >
                             <ArrowUpCircle className="w-3.5 h-3.5 shrink-0" />
-                            Niv.{owned.level + 1} ({upCost.pureInk}墨 · {upCost.cedarWood}杉)
+                            Niv.{owned.level + 1} ({upCost.pureInk}墨 · {upCost.cedarWood}杉
+                            {upCost.vermilionSeals ? ` · ${upCost.vermilionSeals}印` : ''})
                           </button>
                         </div>
                       )}
@@ -271,27 +356,32 @@ export const HeroesModal: React.FC = () => {
             </>
           )}
 
+          {/* === TAB 2: GACHA INVOCATION (5 RARITIES) === */}
           {heroesModalTab === 'gacha' && (
             <div className="space-y-4">
-              {/* Banner */}
               <div className="bg-[#EFE8D8] border-2 border-[#1A1917] p-4 text-center space-y-2">
                 <div className="inline-block hanko-seal px-3 py-0.5 text-xs sm:text-sm font-display font-bold uppercase">
-                  Autel d’Invocation Historique
+                  Autel d’Invocation Impérial ({HERO_ORDER.length} Héros)
                 </div>
                 <h3 className="font-display text-lg sm:text-2xl font-extrabold">
-                  Invoquez les Légendes du Japon Féodal
+                  Invoquez Héros Historiques & Divinités Mythiques
                 </h3>
                 <p className="text-sm text-[#292524] max-w-xl mx-auto">
-                  Recrutez <strong>Sasaki Kojirō</strong>, <strong>Miyamoto Musashi</strong>,{' '}
-                  <strong>Oda Nobunaga</strong>, <strong>Tomoe Gozen</strong> et bien d’autres ! Les
-                  doublons se transforment en <strong>+10 Fragments d’Âme</strong> renforçant le héros.
+                  Recrutez <strong>Susanoo</strong>, <strong>Amaterasu</strong>,{' '}
+                  <strong>Sasaki Kojirō</strong>, <strong>Miyamoto Musashi</strong>,{' '}
+                  <strong>Oda Nobunaga</strong>, <strong>Date Masamune</strong>,{' '}
+                  <strong>Takeda Shingen</strong>, <strong>Uesugi Kenshin</strong>… Les doublons
+                  octroient <strong>+10 Fragments d’Âme</strong> !
                 </p>
 
-                <div className="flex flex-wrap justify-center gap-2 text-xs font-mono-stats pt-1">
-                  <span className="px-2 py-0.5 bg-[#57534E] text-[#FAF8F5]">Commun 52%</span>
-                  <span className="px-2 py-0.5 bg-[#2E4A62] text-[#FAF8F5]">Rare 30%</span>
-                  <span className="px-2 py-0.5 bg-[#B47B2B] text-[#FAF8F5]">Épique 13%</span>
-                  <span className="px-2 py-0.5 bg-[#C81D25] text-[#FAF8F5]">Légendaire 5%</span>
+                <div className="flex flex-wrap justify-center gap-1.5 text-xs font-mono-stats pt-1">
+                  <span className="px-2 py-0.5 bg-[#57534E] text-[#FAF8F5]">Commun 48%</span>
+                  <span className="px-2 py-0.5 bg-[#2E4A62] text-[#FAF8F5]">Rare 29%</span>
+                  <span className="px-2 py-0.5 bg-[#B47B2B] text-[#FAF8F5]">Épique 15%</span>
+                  <span className="px-2 py-0.5 bg-[#C81D25] text-[#FAF8F5]">Légendaire 6.5%</span>
+                  <span className="px-2 py-0.5 bg-[#7A161E] text-[#F7E7C6] border border-[#B47B2B]">
+                    Mythique 1.5%
+                  </span>
                 </div>
 
                 <div className="flex flex-wrap items-center justify-center gap-3 pt-3">
@@ -325,7 +415,6 @@ export const HeroesModal: React.FC = () => {
                 </div>
               </div>
 
-              {/* Calligraphic Reveal Area */}
               {pullResults && pullResults.length > 0 && (
                 <div key={revealKey} className="space-y-2">
                   <h4 className="font-display font-bold text-base uppercase text-center">
@@ -338,7 +427,7 @@ export const HeroesModal: React.FC = () => {
                       return (
                         <div
                           key={idx}
-                          className="p-2.5 border-2 bg-[#FAF6EE] text-center flex flex-col items-center gap-1 animate-hanko-stamp"
+                          className="p-2.5 border-2 text-center flex flex-col items-center gap-1 animate-hanko-stamp"
                           style={{ borderColor: rar.border, backgroundColor: rar.bg }}
                         >
                           <span
@@ -365,6 +454,194 @@ export const HeroesModal: React.FC = () => {
                   </div>
                 </div>
               )}
+            </div>
+          )}
+
+          {/* === TAB 3: FORGE & HERO EQUIPMENT === */}
+          {heroesModalTab === 'forge' && (
+            <div className="space-y-4">
+              {/* Select Hero to Equip */}
+              <div className="bg-[#EFE8D8] border border-[#161616]/30 p-3 space-y-2.5">
+                <div className="text-sm font-display font-bold uppercase">
+                  1. Choisir un Héros ({HEROES[selectedForgeHero].name})
+                </div>
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
+                  {ownedIds.map((hId) => {
+                    const h = HEROES[hId];
+                    const active = selectedForgeHero === hId;
+                    return (
+                      <button
+                        key={hId}
+                        type="button"
+                        onClick={() => setForgeHeroId(hId)}
+                        className={`px-2.5 py-1.5 text-xs font-display font-bold border whitespace-nowrap cursor-pointer ${
+                          active
+                            ? 'bg-[#161616] text-[#FAF8F5] border-[#161616]'
+                            : 'bg-[#F4EFE6] text-[#161616] border-[#161616]/30'
+                        }`}
+                      >
+                        {h.kanji} {h.name.split(' ')[0]}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* 3 Equipment Slots */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  {(['weapon', 'armor', 'talisman'] as EquipSlot[]).map((slot) => {
+                    const item = heroEquipped.find(
+                      (i) => EQUIPMENT_TEMPLATES[i.templateId]?.slot === slot
+                    );
+                    const tpl = item ? EQUIPMENT_TEMPLATES[item.templateId] : null;
+                    const rar = item ? RARITY_META[item.rarity] : null;
+                    const stats = item ? getEquipmentItemStats(item) : null;
+                    const reinforceCost = item
+                      ? {
+                          pureInk: Math.round(20 * Math.pow(1.3, item.level)),
+                          cedarWood: Math.round(15 * Math.pow(1.28, item.level)),
+                        }
+                      : null;
+
+                    return (
+                      <div
+                        key={slot}
+                        className="p-2.5 border-2 bg-[#FAF6EE] flex flex-col justify-between gap-2"
+                        style={{ borderColor: rar ? rar.border : 'rgba(22,22,22,0.25)' }}
+                      >
+                        <div className="flex items-center justify-between text-xs font-mono-stats font-bold">
+                          <span className="uppercase text-[#57534E]">{SLOT_LABELS[slot]}</span>
+                          {item && rar && (
+                            <span
+                              className="px-1.5 py-0.5 text-[#FAF8F5]"
+                              style={{ backgroundColor: rar.color }}
+                            >
+                              {rar.label} +{item.level}
+                            </span>
+                          )}
+                        </div>
+                        {item && tpl && stats && reinforceCost ? (
+                          <>
+                            <div className="font-display font-bold text-sm">{tpl.name}</div>
+                            <div className="text-xs font-mono-stats text-[#292524]">
+                              {stats.atk > 0 && <span className="mr-2">⚔️+{stats.atk}</span>}
+                              {stats.hp > 0 && <span className="mr-2">❤️+{stats.hp}</span>}
+                              {stats.critPct > 0 && <span>★+{stats.critPct}%</span>}
+                            </div>
+                            <div className="flex gap-1.5">
+                              <button
+                                type="button"
+                                disabled={item.level >= 15 || !canAfford(reinforceCost)}
+                                onClick={() => reinforceEquipment(item.uid)}
+                                className={`flex-1 py-1 text-xs font-mono-stats font-bold border border-[#161616] ${
+                                  item.level < 15 && canAfford(reinforceCost)
+                                    ? 'bg-[#161616] text-[#FAF8F5] hover:bg-[#C81D25] cursor-pointer'
+                                    : 'bg-[#EAE2D3] text-[#57534E] cursor-not-allowed'
+                                }`}
+                              >
+                                Forger ({reinforceCost.pureInk}墨·{reinforceCost.cedarWood}杉)
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => unequipItem(item.uid)}
+                                className="px-2 py-1 text-xs border border-[#161616] bg-[#F4EFE6] hover:bg-[#C81D25] hover:text-[#FAF8F5] cursor-pointer"
+                              >
+                                Retirer
+                              </button>
+                            </div>
+                          </>
+                        ) : (
+                          <div className="text-xs text-[#57534E] py-3 text-center">
+                            Emplacement vide — équipez un objet ci-dessous
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* 3-to-1 Rarity Fusion Bar */}
+              {fuseableGroups.length > 0 && (
+                <div className="bg-[#F4EBD4] border-2 border-[#B47B2B] p-3 space-y-2">
+                  <div className="text-sm font-display font-bold flex items-center gap-1.5">
+                    <Combine className="w-4 h-4 text-[#C81D25]" />
+                    Fusion de Forge disponible (3 identiques → Rareté supérieure !)
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {fuseableGroups.map((g) => {
+                      const tpl = EQUIPMENT_TEMPLATES[g.templateId];
+                      const nextRar = RARITY_ORDER[RARITY_ORDER.indexOf(g.rarity) + 1];
+                      return (
+                        <button
+                          key={`${g.templateId}_${g.rarity}`}
+                          type="button"
+                          onClick={() => fuseEquipment(g.templateId, g.rarity)}
+                          className="px-3 py-1.5 bg-[#161616] text-[#FAF8F5] hover:bg-[#C81D25] text-xs font-display font-bold cursor-pointer"
+                        >
+                          3× {tpl.name} ({RARITY_META[g.rarity].label}) → {RARITY_META[nextRar].label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Inventory List */}
+              <div>
+                <div className="text-sm font-display font-bold uppercase mb-2">
+                  Inventaire d’Équipement ({sanctuary.inventory.length}/60)
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
+                  {sanctuary.inventory.map((item) => {
+                    const tpl = EQUIPMENT_TEMPLATES[item.templateId];
+                    if (!tpl) return null;
+                    const rar = RARITY_META[item.rarity];
+                    const stats = getEquipmentItemStats(item);
+                    const isEquippedHere = item.equippedHeroId === selectedForgeHero;
+                    return (
+                      <div
+                        key={item.uid}
+                        className="p-2.5 border-2 bg-[#FAF6EE] flex flex-col justify-between gap-1.5"
+                        style={{ borderColor: rar.border }}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="font-display font-bold text-xs sm:text-sm truncate">
+                            {tpl.kanji} {tpl.name}
+                          </span>
+                          <span
+                            className="px-1.5 py-0.5 text-[10px] font-mono-stats font-bold text-[#FAF8F5] shrink-0"
+                            style={{ backgroundColor: rar.color }}
+                          >
+                            {rar.label} +{item.level}
+                          </span>
+                        </div>
+                        <div className="text-xs font-mono-stats text-[#292524]">
+                          {SLOT_LABELS[tpl.slot]} · {stats.atk > 0 ? `⚔️+${stats.atk} ` : ''}
+                          {stats.hp > 0 ? `❤️+${stats.hp} ` : ''}
+                          {stats.critPct > 0 ? `★+${stats.critPct}%` : ''}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            isEquippedHere ? unequipItem(item.uid) : equipItem(item.uid, selectedForgeHero)
+                          }
+                          className={`w-full py-1 text-xs font-display font-bold border border-[#161616] cursor-pointer ${
+                            isEquippedHere
+                              ? 'bg-[#161616] text-[#FAF8F5]'
+                              : 'bg-[#F4EFE6] text-[#161616] hover:bg-[#C81D25] hover:text-[#FAF8F5]'
+                          }`}
+                        >
+                          {isEquippedHere
+                            ? 'Équipé (Retirer)'
+                            : item.equippedHeroId
+                            ? `Porté par ${HEROES[item.equippedHeroId].name.split(' ')[0]} (Prendre)`
+                            : `Équiper sur ${HEROES[selectedForgeHero].name.split(' ')[0]}`}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
           )}
         </div>

@@ -1,9 +1,17 @@
 import { soundEngine } from '../audio/soundEngine';
-import { getHeroEffectiveStats, getPowerRankValue, HEROES } from '../data/heroesData';
+import {
+  computeSquadSynergies,
+  getHeroEffectiveStats,
+  getPowerRankValue,
+  HEROES,
+} from '../data/heroesData';
 import {
   BattlefieldUnit,
   BossTelegraph,
+  CelestialTalentId,
   CombatSnapshot,
+  DungeonMode,
+  EquipmentItem,
   EquippedPower,
   FloatingDamage,
   HealHalo,
@@ -20,7 +28,14 @@ import {
 import { BATTLEFIELD_HEIGHT, BATTLEFIELD_WIDTH, LANE_Y } from './combatEngine';
 
 export interface AfkStepCallbacks {
-  onEnemyKilled: (rewards: { pureInk: number; wood: number; seals: number; runXp: number; masterXp: number }) => void;
+  onEnemyKilled: (rewards: {
+    pureInk: number;
+    wood: number;
+    seals: number;
+    runXp: number;
+    masterXp: number;
+    equipDropChance: number;
+  }) => void;
   onStageCleared: (info: {
     stage: number;
     isMiniBoss: boolean;
@@ -28,12 +43,16 @@ export interface AfkStepCallbacks {
     bonusSeals: number;
     bonusScrolls: number;
     masterXp: number;
+    dungeonMode: DungeonMode;
   }) => void;
+  onDungeonTimerEnd?: () => void;
   onSquadDefeated: () => void;
 }
 
 export interface AfkSnapshot extends CombatSnapshot {
   stage: number;
+  dungeonMode: DungeonMode;
+  timeRemaining?: number;
   scrollDistance: number;
   isBossStage: boolean;
   isMiniBossStage: boolean;
@@ -45,17 +64,21 @@ let uid = 1;
 const nextId = (p: string) => `${p}_${uid++}`;
 
 const SQUAD_FORMATION: { x: number; lane: LaneIndex }[] = [
-  { x: 215, lane: 1 }, // Vanguard center
-  { x: 185, lane: 0 }, // Front top
-  { x: 185, lane: 2 }, // Front bottom
-  { x: 130, lane: 0 }, // Back top
-  { x: 130, lane: 2 }, // Back bottom
+  { x: 195, lane: 1 },
+  { x: 165, lane: 0 },
+  { x: 165, lane: 2 },
+  { x: 115, lane: 0 },
+  { x: 115, lane: 2 },
 ];
 
 export class AfkSquadSimulation {
   private stage: number;
+  private dungeonMode: DungeonMode;
+  private timeRemaining?: number;
   private squadIds: HeroId[];
   private ownedHeroes: Partial<Record<HeroId, OwnedHeroState>>;
+  private inventory: EquipmentItem[];
+  private celestialTalents: Record<CelestialTalentId, number>;
   private bonuses: SanctuaryBonuses;
   private powers: (EquippedPower | null)[];
 
@@ -90,17 +113,33 @@ export class AfkSquadSimulation {
   private dragonStrokeTimer = 0;
   private squadDefeated = false;
   private attackCounter = 0;
+  private periodicPowerTimer = 0;
+  private resurrectionUsedInStage = false;
 
   constructor(
     startStage: number,
     squadIds: HeroId[],
     ownedHeroes: Partial<Record<HeroId, OwnedHeroState>>,
     bonuses: SanctuaryBonuses,
-    powers: (EquippedPower | null)[]
+    powers: (EquippedPower | null)[],
+    dungeonMode: DungeonMode = 'campaign',
+    inventory: EquipmentItem[] = [],
+    celestialTalents: Record<CelestialTalentId, number> = {
+      global_prod: 0,
+      hero_atk: 0,
+      hero_hp: 0,
+      gacha_luck: 0,
+      start_stage: 0,
+      equip_loot: 0,
+    }
   ) {
     this.stage = Math.max(1, startStage);
+    this.dungeonMode = dungeonMode;
+    this.timeRemaining = dungeonMode === 'ink_mine' || dungeonMode === 'bamboo_forest' ? 45 : undefined;
     this.squadIds = squadIds.length > 0 ? squadIds : ['kenta'];
     this.ownedHeroes = ownedHeroes;
+    this.inventory = inventory;
+    this.celestialTalents = celestialTalents;
     this.bonuses = bonuses;
     this.powers = powers;
 
@@ -111,67 +150,180 @@ export class AfkSquadSimulation {
   public updateContext(
     ownedHeroes: Partial<Record<HeroId, OwnedHeroState>>,
     bonuses: SanctuaryBonuses,
-    powers: (EquippedPower | null)[]
+    powers: (EquippedPower | null)[],
+    inventory: EquipmentItem[] = this.inventory,
+    celestialTalents: Record<CelestialTalentId, number> = this.celestialTalents
   ) {
     this.ownedHeroes = ownedHeroes;
     this.bonuses = bonuses;
     this.powers = powers;
+    this.inventory = inventory;
+    this.celestialTalents = celestialTalents;
   }
 
-  private getPowerTotals() {
+  private getPowerAndSynergyTotals() {
     let lightningPct = 0;
     let critChance = 0.08;
     let taikoPct = 0;
     let healPctPerSec = 0;
     let skillMult = 1;
     let dmgReduction = 0;
+    let reflectPct = 0;
     let lifesteal = 0;
     let atkSpeedMult = 1;
+    let globalAtkMult = 1;
+    let bossDmgMult = 1;
+    let meteorPct = 0;
+    let sealExplosionPct = 0;
+    let echoChance = 0;
+    let enemySlowPct = 0;
+    let berserkerMaxPct = 0;
+    let hasResurrection = false;
+    let flatAtkFromInk = 0;
 
     for (const slot of this.powers) {
       if (!slot) continue;
-      const val = getPowerRankValue(slot.powerId, slot.rank);
+      const val = getPowerRankValue(slot.powerId, slot.rank) / 100;
       switch (slot.powerId) {
         case 'lightning_blade':
-          lightningPct += val / 100;
+        case 'chain_lightning':
+          lightningPct += val;
           break;
         case 'crit_mastery':
-          critChance += val / 100;
+          critChance += val;
           break;
         case 'taiko_shockwave':
-          taikoPct += val / 100;
+        case 'bamboo_spears':
+        case 'vermilion_phoenix_breath':
+          taikoPct += val;
           break;
         case 'pure_water_heal':
-          healPctPerSec += val / 100;
+        case 'phoenix_feather':
+          healPctPerSec += val;
           break;
         case 'signature_awakening':
-          skillMult += val / 100;
+        case 'dragon_breath':
+          skillMult += val;
           break;
         case 'ink_armor':
-          dmgReduction += val / 100;
+        case 'iron_fortress':
+          dmgReduction += val;
+          break;
+        case 'lotus_blessing':
+          dmgReduction += val * 0.6;
+          healPctPerSec += 0.015 * slot.rank;
+          break;
+        case 'mirror_shield':
+        case 'mirror_counter':
+          dmgReduction += val * 0.4;
+          reflectPct += val;
           break;
         case 'vermilion_petals':
-          lifesteal += val / 100;
+        case 'vermilion_vampirism':
+        case 'kyuketsu_blade':
+          lifesteal += val;
           break;
         case 'cutting_wind':
-          atkSpeedMult += val / 100;
+          atkSpeedMult += val;
+          break;
+        case 'thunder_drum':
+          atkSpeedMult += val;
+          lightningPct += val * 0.8;
+          break;
+        case 'shogun_aura':
+        case 'frost_blade':
+          globalAtkMult += val;
+          break;
+        case 'daimyo_banner':
+          globalAtkMult += val;
+          atkSpeedMult += val * 0.5;
+          dmgReduction += val * 0.4;
+          break;
+        case 'celestial_brush':
+          globalAtkMult += val;
+          skillMult += val;
+          break;
+        case 'void_slash':
+          bossDmgMult += val;
+          break;
+        case 'ink_meteor':
+        case 'shadow_wolves':
+        case 'katana_rain':
+        case 'poison_kunai_rain':
+        case 'dimensional_slash':
+          meteorPct += val;
+          break;
+        case 'seal_explosion':
+          sealExplosionPct += val;
+          break;
+        case 'calligraphic_echo':
+          echoChance += Math.min(0.75, val);
+          break;
+        case 'gravity_seal':
+          enemySlowPct += Math.min(0.5, val);
+          break;
+        case 'oni_berserker_fury':
+          berserkerMaxPct += Math.min(0.8, val);
+          break;
+        case 'resurrection_beads':
+          hasResurrection = true;
+          break;
+        case 'elemental_harmony': {
+          const uniqueEls = new Set(this.squadIds.map((id) => HEROES[id]?.element)).size;
+          globalAtkMult += uniqueEls * val;
+          break;
+        }
+        case 'master_scribe_pact':
+          flatAtkFromInk += this.bonuses.pureInkPerSec * val;
           break;
       }
     }
 
-    // Oda Nobunaga global +20% ATK aura if in squad
-    const hasNobunaga = this.squadIds.includes('nobunaga');
+    // Squad synergies (amplified by Shogun Military Academy)
+    const synMult = 1 + (this.bonuses.synergyBoostPct ?? 0);
+    const synergies = computeSquadSynergies(this.squadIds);
+    for (const syn of synergies) {
+      if (syn.atkPct) globalAtkMult += syn.atkPct * synMult;
+      if (syn.atkSpeedPct) atkSpeedMult += syn.atkSpeedPct * synMult;
+      if (syn.critPct) critChance += syn.critPct * synMult;
+      if (syn.skillPct) skillMult += syn.skillPct * synMult;
+      if (syn.healPct) healPctPerSec += syn.healPct * 0.04 * synMult;
+    }
+
+    // Passive Hero Squad Auras (Nobunaga, Ieyasu, Tsukuyomi, Sora Hawk, Hideyoshi, Ren)
+    if (this.squadIds.includes('nobunaga')) globalAtkMult += 0.2;
+    if (this.squadIds.includes('ieyasu')) {
+      dmgReduction += 0.3;
+      healPctPerSec += 0.02;
+    }
+    if (this.squadIds.includes('ren')) dmgReduction += 0.1;
+    if (this.squadIds.includes('sora_hawk')) atkSpeedMult += 0.1;
+    if (this.squadIds.includes('tsukuyomi')) {
+      enemySlowPct += 0.4;
+      critChance += 0.35;
+    }
+    const hideyoshiLootMult = this.squadIds.includes('hideyoshi') ? 1.35 : 1;
 
     return {
       lightningPct,
-      critChance: Math.min(0.85, critChance),
+      critChance: Math.min(0.95, critChance),
       taikoPct,
       healPctPerSec,
       skillMult,
-      dmgReduction: Math.min(0.65, dmgReduction),
-      lifesteal: Math.min(0.45, lifesteal),
+      dmgReduction: Math.min(0.78, dmgReduction),
+      reflectPct,
+      lifesteal: Math.min(0.55, lifesteal),
       atkSpeedMult,
-      nobunagaAtkMult: hasNobunaga ? 1.2 : 1,
+      globalAtkMult,
+      bossDmgMult,
+      meteorPct,
+      sealExplosionPct,
+      echoChance,
+      enemySlowPct: Math.min(0.6, enemySlowPct),
+      berserkerMaxPct,
+      hasResurrection,
+      flatAtkFromInk,
+      hideyoshiLootMult,
     };
   }
 
@@ -179,13 +331,25 @@ export class AfkSquadSimulation {
     this.units = this.units.filter((u) => u.side === 'enemy');
     const hpBonus = this.bonuses.globalUnitHpBonusPct;
     const atkBonus = this.bonuses.meleeDamageBonusPct;
+    const celAtk = (this.celestialTalents.hero_atk ?? 0) * 0.4;
+    const celHp = (this.celestialTalents.hero_hp ?? 0) * 0.4;
+    const synergies = computeSquadSynergies(this.squadIds);
+    const synHpPct = synergies.reduce((s, x) => s + (x.hpPct ?? 0), 0);
 
-    // Sort melee/tank toward front slots, ranged toward back slots
     const sorted = [...this.squadIds].sort((a, b) => HEROES[a].range - HEROES[b].range);
 
     sorted.forEach((heroId, idx) => {
       const def = HEROES[heroId];
-      const stats = getHeroEffectiveStats(heroId, this.ownedHeroes[heroId], hpBonus, atkBonus);
+      const gear = this.inventory.filter((it) => it.equippedHeroId === heroId);
+      const stats = getHeroEffectiveStats(
+        heroId,
+        this.ownedHeroes[heroId],
+        hpBonus + synHpPct,
+        atkBonus,
+        gear,
+        celAtk,
+        celHp
+      );
       const slot = SQUAD_FORMATION[idx % SQUAD_FORMATION.length];
       this.units.push({
         id: nextId(`hero_${heroId}`),
@@ -200,8 +364,9 @@ export class AfkSquadSimulation {
         hp: stats.hp,
         maxHp: stats.hp,
         damage: stats.atk,
+        critChance: stats.critBonusPct,
         attackSpeed: stats.attackSpeed,
-        attackCooldown: 0.2 + idx * 0.08,
+        attackCooldown: 0.15 + idx * 0.06,
         skillEnergy: def.skillCooldown * 0.45,
         skillMaxEnergy: def.skillCooldown,
         skillName: def.skillName,
@@ -221,50 +386,78 @@ export class AfkSquadSimulation {
     this.pendingSpawns = [];
     this.telegraphs = [];
     this.enemiesKilledInStage = 0;
+    this.resurrectionUsedInStage = false;
 
-    const isLegendaryBoss = stageNum % 10 === 0;
-    const isMiniBoss = !isLegendaryBoss && stageNum % 5 === 0;
+    if (this.dungeonMode === 'boss_tower') {
+      // Direct consecutive Boss gauntlet!
+      const isMajor = stageNum % 3 === 0;
+      this.pendingSpawns.push({
+        archetype: isMajor ? 'oni_warlord' : 'oni_miniboss',
+        name: isMajor ? `Seigneur Tour #${stageNum}` : `Gardien Tour #${stageNum}`,
+        kanji: isMajor ? '王' : '魔',
+        delay: 0.5,
+        isBoss: true,
+        hpMult: 4.5 + stageNum * 0.9,
+        atkMult: 1.5 + stageNum * 0.15,
+        range: 72,
+        speed: 44,
+        radius: isMajor ? 34 : 28,
+      });
+      soundEngine.playBossRoar();
+      this.totalStageEnemies = 1;
+      return;
+    }
 
-    const count = isLegendaryBoss ? 5 : isMiniBoss ? 6 : Math.min(10, 4 + Math.floor(stageNum / 3));
+    const isLegendaryBoss = this.dungeonMode === 'campaign' && stageNum % 10 === 0;
+    const isMiniBoss = this.dungeonMode === 'campaign' && !isLegendaryBoss && stageNum % 5 === 0;
+    const count =
+      this.dungeonMode === 'ink_mine' || this.dungeonMode === 'bamboo_forest'
+        ? 7
+        : isLegendaryBoss
+        ? 5
+        : isMiniBoss
+        ? 6
+        : Math.min(10, 4 + Math.floor(stageNum / 3));
+
     for (let i = 0; i < count; i++) {
       const roll = Math.random();
-      if (roll < 0.35) {
+      if (roll < 0.34) {
         this.pendingSpawns.push({
           archetype: 'oni_grunt',
           name: 'Oni Éclaireur',
           kanji: '鬼',
-          delay: 0.35 + i * 0.65,
+          delay: 0.25 + i * 0.55,
           isBoss: false,
           hpMult: 1,
           atkMult: 1,
           range: 48,
-          speed: 62,
+          speed: 68,
           radius: 17,
         });
-      } else if (roll < 0.6) {
+      } else if (roll < 0.58) {
         this.pendingSpawns.push({
           archetype: 'ink_specter',
           name: "Spectre d'Encre",
           kanji: '霊',
-          delay: 0.35 + i * 0.65,
+          delay: 0.25 + i * 0.55,
           isBoss: false,
           hpMult: 0.85,
           atkMult: 1.15,
           range: 64,
-          speed: 78,
+          speed: 82,
           radius: 16,
         });
-      } else if (roll < 0.82) {
+      } else if (roll < 0.8) {
         this.pendingSpawns.push({
           archetype: 'crimson_archer',
           name: 'Archer Vermillon',
           kanji: '射',
-          delay: 0.45 + i * 0.7,
+          delay: 0.35 + i * 0.6,
           isBoss: false,
           hpMult: 0.78,
-          atkMult: 1.1,
+          atkMult: 1.05,
           range: 205,
-          speed: 55,
+          speed: 58,
           radius: 16,
         });
       } else {
@@ -272,12 +465,12 @@ export class AfkSquadSimulation {
           archetype: 'oni_brute',
           name: 'Brute Oni',
           kanji: '剛',
-          delay: 0.5 + i * 0.75,
+          delay: 0.4 + i * 0.65,
           isBoss: false,
           hpMult: 1.75,
           atkMult: 1.2,
           range: 54,
-          speed: 44,
+          speed: 48,
           radius: 22,
         });
       }
@@ -288,12 +481,12 @@ export class AfkSquadSimulation {
         archetype: 'oni_miniboss',
         name: `Mini-Boss Oni (P.${stageNum})`,
         kanji: '魔',
-        delay: 1.4,
+        delay: 1.2,
         isBoss: true,
         hpMult: 4.5,
-        atkMult: 1.8,
+        atkMult: 1.75,
         range: 66,
-        speed: 40,
+        speed: 42,
         radius: 28,
       });
       soundEngine.playBossRoar();
@@ -302,12 +495,12 @@ export class AfkSquadSimulation {
         archetype: 'oni_warlord',
         name: `Seigneur Oni (P.${stageNum})`,
         kanji: '王',
-        delay: 1.6,
+        delay: 1.4,
         isBoss: true,
         hpMult: 8.5,
-        atkMult: 2.3,
+        atkMult: 2.25,
         range: 76,
-        speed: 36,
+        speed: 38,
         radius: 34,
       });
       soundEngine.playBossRoar();
@@ -320,7 +513,7 @@ export class AfkSquadSimulation {
     const lane = (item.isBoss ? 1 : Math.floor(Math.random() * 3)) as LaneIndex;
     const hpScale = Math.pow(1.16, this.stage - 1);
     const atkScale = Math.pow(1.12, this.stage - 1);
-    const hp = Math.round(95 * hpScale * item.hpMult);
+    const hp = Math.round(92 * hpScale * item.hpMult);
     const dmg = Math.round(12 * atkScale * item.atkMult);
 
     this.units.push({
@@ -329,7 +522,7 @@ export class AfkSquadSimulation {
       enemyArchetype: item.archetype,
       name: item.name,
       kanji: item.kanji,
-      x: BATTLEFIELD_WIDTH - 24 + Math.random() * 26,
+      x: BATTLEFIELD_WIDTH - 24 + Math.random() * 20,
       y: LANE_Y[lane] + (Math.random() * 14 - 7),
       lane,
       laneOffset: 0,
@@ -353,18 +546,18 @@ export class AfkSquadSimulation {
     this.dragonStrokeTimer = 1.15;
     this.shakeIntensity = Math.max(this.shakeIntensity, 10);
     soundEngine.playBossRoar();
-    const pwr = this.getPowerTotals();
+    const pwr = this.getPowerAndSynergyTotals();
     const avgAtk =
       this.units
         .filter((u) => u.side === 'player')
         .reduce((s, u) => s + u.damage, 0) / Math.max(1, this.squadIds.length);
-    const dragonDmg = Math.round(avgAtk * 5.2 * pwr.skillMult);
+    const dragonDmg = Math.round(avgAtk * 5.6 * pwr.globalAtkMult * pwr.skillMult);
 
     for (const e of this.units) {
       if (e.side === 'enemy' && e.hp > 0) {
         e.hp -= dragonDmg;
         e.hitFlash = 0.25;
-        e.x = Math.min(BATTLEFIELD_WIDTH - 40, e.x + 30);
+        e.x = Math.min(BATTLEFIELD_WIDTH - 40, e.x + 28);
         this.floatingTexts.push({
           id: nextId('ft'),
           x: e.x,
@@ -391,7 +584,7 @@ export class AfkSquadSimulation {
         vx: Math.cos(ang) * spd,
         vy: Math.sin(ang) * spd - 20,
         radius: 2 + Math.random() * 3.2,
-        life: 0.42 + Math.random() * 0.25,
+        life: 0.4 + Math.random() * 0.25,
         maxLife: 0.65,
         color,
       });
@@ -425,32 +618,37 @@ export class AfkSquadSimulation {
     });
   }
 
-  private castHeroSignatureSkill(hero: BattlefieldUnit, enemies: BattlefieldUnit[], pwr: ReturnType<AfkSquadSimulation['getPowerTotals']>) {
+  private castHeroSignatureSkill(
+    hero: BattlefieldUnit,
+    enemies: BattlefieldUnit[],
+    pwr: ReturnType<AfkSquadSimulation['getPowerAndSynergyTotals']>
+  ) {
     if (!hero.heroId || enemies.length === 0) return;
     hero.skillEnergy = 0;
     hero.skillAnim = 0.55;
     hero.attackAnim = 0.35;
     soundEngine.playSuzuMerge(2);
 
-    const baseSkillDmg = hero.damage * pwr.nobunagaAtkMult * pwr.skillMult;
+    const def = HEROES[hero.heroId];
+    const baseSkillDmg = hero.damage * pwr.globalAtkMult * pwr.skillMult;
 
-    // Show floating signature skill banner above hero
     this.floatingTexts.push({
       id: nextId('ft'),
       x: hero.x,
       y: hero.y - 46,
       text: `★ ${hero.skillName}`,
-      color: HEROES[hero.heroId].colorAccent,
+      color: def.colorAccent,
       isCrit: true,
       life: 1.05,
       maxLife: 1.05,
     });
 
     const hitEnemy = (target: BattlefieldUnit, mult: number, kb = 12, color = '#C81D25') => {
-      const dmg = Math.round(baseSkillDmg * mult);
+      const bossMult = target.isBoss ? pwr.bossDmgMult : 1;
+      const dmg = Math.round(baseSkillDmg * mult * bossMult);
       target.hp -= dmg;
       target.hitFlash = 0.2;
-      target.x = Math.min(BATTLEFIELD_WIDTH - 36, target.x + (target.isBoss ? kb * 0.3 : kb));
+      target.x = Math.min(BATTLEFIELD_WIDTH - 36, target.x + (target.isBoss ? kb * 0.25 : kb));
       this.addSlash(target.x, target.y, color);
       this.spawnInkParticles(target.x, target.y, color, 5);
       this.floatingTexts.push({
@@ -468,105 +666,107 @@ export class AfkSquadSimulation {
       }
     };
 
-    const sortedByDist = [...enemies].sort(
+    const sorted = [...enemies].sort(
       (a, b) => Math.hypot(a.x - hero.x, a.y - hero.y) - Math.hypot(b.x - hero.x, b.y - hero.y)
     );
 
-    switch (hero.heroId) {
-      case 'kojiro': {
-        // Tsubame Gaeshi: triple wide crescent slash hitting all enemies in front
-        this.shakeIntensity = Math.max(this.shakeIntensity, 5);
-        for (const e of sortedByDist.slice(0, 5)) {
-          hitEnemy(e, 3.6, 22, '#C81D25');
-          this.addSlash(e.x, e.y - 8, '#161616', -0.4);
-          this.addSlash(e.x, e.y + 8, '#C81D25', 0.4);
-        }
-        break;
+    if (
+      hero.heroId === 'susanoo' ||
+      hero.heroId === 'amaterasu' ||
+      hero.heroId === 'raijin' ||
+      hero.heroId === 'tsukuyomi' ||
+      hero.heroId === 'tametomo'
+    ) {
+      this.shakeIntensity = Math.max(this.shakeIntensity, 8);
+      for (const e of enemies) {
+        hitEnemy(
+          e,
+          hero.heroId === 'raijin' ? 5.2 : hero.heroId === 'tsukuyomi' ? 4.9 : hero.heroId === 'tametomo' ? 4.0 : 4.8,
+          22,
+          hero.heroId === 'raijin' || hero.heroId === 'susanoo' ? '#B47B2B' : '#C81D25'
+        );
+        this.addLightningArc(hero.x + 12, hero.y - 16, e.x, e.y);
       }
-      case 'musashi': {
-        // Niten Ichi-ryū: 5-hit critical dual katana flurry + lifesteal
-        this.shakeIntensity = Math.max(this.shakeIntensity, 5);
-        for (let i = 0; i < 5; i++) {
-          const target = sortedByDist[i % Math.min(3, sortedByDist.length)];
-          if (target) {
-            hitEnemy(target, 1.05, 10, i % 2 === 0 ? '#161616' : '#C81D25');
-            hero.hp = Math.min(hero.maxHp, hero.hp + baseSkillDmg * 0.15);
+      if (hero.heroId === 'amaterasu') {
+        for (const a of this.units) {
+          if (a.side === 'player' && a.hp > 0) {
+            a.hp = Math.min(a.maxHp, a.hp + Math.round(a.maxHp * 0.35));
+            this.healHalos.push({ id: nextId('hl'), x: a.x, y: a.y, radius: 30, life: 0.7, maxLife: 0.7 });
           }
         }
-        break;
       }
-      case 'nobunaga': {
-        // Salve de Nagashino: vermilion arquebus barrage across the battlefield
-        this.shakeIntensity = Math.max(this.shakeIntensity, 6.5);
-        for (const e of enemies) {
-          hitEnemy(e, 2.9, 18, '#C81D25');
-          this.addLightningArc(hero.x + 16, hero.y - 12, e.x, e.y);
-        }
-        break;
+      return;
+    }
+
+    if (hero.heroId === 'kojiro' || hero.heroId === 'musashi' || hero.heroId === 'kenshin') {
+      this.shakeIntensity = Math.max(this.shakeIntensity, 5.5);
+      for (const e of sorted.slice(0, 5)) {
+        hitEnemy(e, hero.heroId === 'musashi' ? 3.9 : 3.6, 20, '#C81D25');
       }
-      case 'benkei':
-      case 'seimei': {
-        // Squad heal + AoE strike
-        const allies = this.units.filter((u) => u.side === 'player' && u.hp > 0);
-        for (const a of allies) {
-          const heal = Math.round(a.maxHp * (hero.heroId === 'benkei' ? 0.26 : 0.16));
-          a.hp = Math.min(a.maxHp, a.hp + heal);
-          this.healHalos.push({
-            id: nextId('hl'),
-            x: a.x,
-            y: a.y,
-            radius: 26,
-            life: 0.65,
-            maxLife: 0.65,
-          });
-        }
-        for (const e of sortedByDist.slice(0, hero.heroId === 'seimei' ? 4 : 3)) {
-          hitEnemy(e, hero.heroId === 'seimei' ? 2.2 : 1.6, 20, '#B47B2B');
-        }
-        break;
+      if (hero.heroId === 'musashi') hero.hp = Math.min(hero.maxHp, hero.hp + baseSkillDmg * 0.45);
+      return;
+    }
+
+    if (hero.heroId === 'nobunaga' || hero.heroId === 'masamune' || hero.heroId === 'tamamo') {
+      this.shakeIntensity = Math.max(this.shakeIntensity, 6);
+      for (const e of enemies) {
+        hitEnemy(e, 3.3, 16, '#C81D25');
+        this.addLightningArc(hero.x + 16, hero.y - 12, e.x, e.y);
       }
-      case 'kaze':
-      case 'tomoe': {
-        // Piercing wind / golden arrow across all enemies
-        for (const e of sortedByDist.slice(0, 5)) {
-          hitEnemy(e, hero.heroId === 'tomoe' ? 2.8 : 2.3, 28, '#B47B2B');
+      return;
+    }
+
+    if (hero.heroId === 'benkei' || hero.heroId === 'seimei' || hero.heroId === 'okuni' || hero.heroId === 'shingen') {
+      const healFrac = hero.heroId === 'okuni' ? 0.3 : hero.heroId === 'shingen' ? 0.28 : 0.24;
+      for (const a of this.units) {
+        if (a.side === 'player' && a.hp > 0) {
+          a.hp = Math.min(a.maxHp, a.hp + Math.round(a.maxHp * healFrac));
+          this.healHalos.push({ id: nextId('hl'), x: a.x, y: a.y, radius: 26, life: 0.65, maxLife: 0.65 });
         }
-        break;
       }
-      case 'hanzo':
-      case 'jiro': {
-        for (const e of sortedByDist.slice(0, hero.heroId === 'hanzo' ? 4 : 3)) {
-          hitEnemy(e, hero.heroId === 'hanzo' ? 2.6 : 1.9, 8, '#2E4A62');
-        }
-        break;
+      for (const e of sorted.slice(0, 4)) {
+        hitEnemy(e, hero.heroId === 'shingen' ? 3.0 : 2.2, 20, '#B47B2B');
       }
-      default: {
-        // Kenta, Hana, Taro
-        for (const e of sortedByDist.slice(0, 3)) {
-          hitEnemy(e, 2.1, 18, '#161616');
-        }
-        if (hero.heroId === 'taro') {
-          hero.hp = Math.min(hero.maxHp, hero.hp + hero.maxHp * 0.2);
-        }
-        break;
-      }
+      return;
+    }
+
+    // All other heroes (Tomoe, Hanzo, Yukimura, Yoshitsune, Kenta, Hana, Taro, etc.)
+    const mult = def.rarity === 'epic' ? 2.7 : def.rarity === 'rare' ? 2.2 : 1.9;
+    for (const e of sorted.slice(0, 4)) {
+      hitEnemy(e, mult, 18, def.colorAccent);
+    }
+    if (hero.heroId === 'taro') {
+      hero.hp = Math.min(hero.maxHp, hero.hp + Math.round(hero.maxHp * 0.2));
     }
   }
 
   public step(dt: number, callbacks: AfkStepCallbacks) {
     if (this.squadDefeated) return;
 
-    const pwr = this.getPowerTotals();
+    // Timed Dungeons (Mine d'Encre & Forêt des Bambous)
+    if (this.timeRemaining !== undefined) {
+      this.timeRemaining = Math.max(0, this.timeRemaining - dt);
+      if (this.timeRemaining <= 0) {
+        this.squadDefeated = true;
+        callbacks.onDungeonTimerEnd?.();
+        return;
+      }
+    }
+
+    const pwr = this.getPowerAndSynergyTotals();
     this.shakeIntensity = Math.max(0, this.shakeIntensity - dt * 18);
     if (this.dragonStrokeTimer > 0) this.dragonStrokeTimer = Math.max(0, this.dragonStrokeTimer - dt);
 
-    // Stage transition marching
     if (this.stageTransitionTimer > 0) {
       this.stageTransitionTimer -= dt;
-      this.scrollDistance += dt * 110;
+      this.scrollDistance += dt * 115;
       for (const u of this.units) {
         if (u.side === 'player') {
           u.walkPhase = (u.walkPhase ?? 0) + dt * 9;
+          // Gently recenter squad to left side during scroll transition
+          const idx = this.squadIds.indexOf(u.heroId ?? 'kenta');
+          const slot = SQUAD_FORMATION[Math.max(0, idx) % SQUAD_FORMATION.length];
+          u.x += (slot.x - u.x) * Math.min(1, dt * 3.5);
         }
       }
       if (this.stageTransitionTimer <= 0) {
@@ -594,7 +794,37 @@ export class AfkSquadSimulation {
       return;
     }
 
-    // Passive squad healing from Pure Water power
+    // Periodic AoE powers (Ink Meteor, Shadow Wolves, Katana Rain)
+    if (pwr.meteorPct > 0 && enemies.length > 0) {
+      this.periodicPowerTimer += dt;
+      if (this.periodicPowerTimer >= 3.2) {
+        this.periodicPowerTimer = 0;
+        const avgAtk = heroes.reduce((s, h) => s + h.damage, 0) / heroes.length;
+        const dmg = Math.round(avgAtk * pwr.meteorPct * pwr.globalAtkMult);
+        const target = enemies[Math.floor(Math.random() * enemies.length)];
+        this.shakeIntensity = Math.max(this.shakeIntensity, 4);
+        this.healHalos.push({ id: nextId('mt'), x: target.x, y: target.y, radius: 58, life: 0.45, maxLife: 0.45 });
+        this.spawnInkParticles(target.x, target.y, '#161616', 10);
+        for (const e of enemies) {
+          if (Math.hypot(e.x - target.x, e.y - target.y) <= 115) {
+            e.hp -= dmg;
+            e.hitFlash = 0.18;
+            this.floatingTexts.push({
+              id: nextId('ft'),
+              x: e.x,
+              y: e.y - 24,
+              text: `-${dmg}`,
+              color: '#161616',
+              isCrit: true,
+              life: 0.75,
+              maxLife: 0.75,
+            });
+          }
+        }
+      }
+    }
+
+    // Passive squad healing
     if (pwr.healPctPerSec > 0) {
       for (const h of heroes) {
         if (h.hp < h.maxHp) {
@@ -603,31 +833,22 @@ export class AfkSquadSimulation {
       }
     }
 
-    // Scroll lightly while marching toward far enemies
-    const nearestEnemyX = enemies.length > 0 ? Math.min(...enemies.map((e) => e.x)) : BATTLEFIELD_WIDTH;
-    const leadHeroX = Math.max(...heroes.map((h) => h.x));
-    if (nearestEnemyX - leadHeroX > 140) {
-      this.scrollDistance += dt * 48;
-    }
-
-    // Update Hero AI (100% AFK)
+    // === HERO AI (FIXED V9: NEVER STOPS BEFORE OWN attackRange + MELEE DASH + NO ALLY BLOCKING) ===
     for (let hIdx = 0; hIdx < heroes.length; hIdx++) {
       const h = heroes[hIdx];
       h.hitFlash = Math.max(0, h.hitFlash - dt);
       h.attackAnim = Math.max(0, h.attackAnim - dt * 3);
       h.skillAnim = Math.max(0, (h.skillAnim ?? 0) - dt);
-      h.attackCooldown = Math.max(0, h.attackCooldown - dt * pwr.atkSpeedMult);
-      h.skillEnergy = Math.min(
-        h.skillMaxEnergy ?? 6,
-        (h.skillEnergy ?? 0) + dt * pwr.skillMult
-      );
+      const missingHpFrac = 1 - Math.max(0, h.hp / Math.max(1, h.maxHp));
+      const berserkMult = 1 + missingHpFrac * pwr.berserkerMaxPct;
+      h.attackCooldown = Math.max(0, h.attackCooldown - dt * pwr.atkSpeedMult * berserkMult);
+      h.skillEnergy = Math.min(h.skillMaxEnergy ?? 6, (h.skillEnergy ?? 0) + dt * pwr.skillMult);
 
-      // Find nearest living enemy
       let target: BattlefieldUnit | null = null;
       let bestDist = Infinity;
       for (const e of enemies) {
         if (e.hp <= 0) continue;
-        const d = Math.hypot(e.x - h.x, (e.y - h.y) * 0.65);
+        const d = Math.hypot(e.x - h.x, e.y - h.y);
         if (d < bestDist) {
           bestDist = d;
           target = e;
@@ -636,19 +857,27 @@ export class AfkSquadSimulation {
 
       if (target) {
         if (bestDist <= h.range) {
-          // Cast Signature Skill automatically when full!
+          // Within own attackRange -> cast Signature Skill or Attack!
           if ((h.skillEnergy ?? 0) >= (h.skillMaxEnergy ?? 6)) {
             this.castHeroSignatureSkill(h, enemies, pwr);
+            // Calligraphic Echo: chance to double-cast signature skill!
+            if (pwr.echoChance > 0 && Math.random() < pwr.echoChance) {
+              this.castHeroSignatureSkill(h, enemies, pwr);
+            }
           } else if (h.attackCooldown <= 0) {
             h.attackCooldown = 1 / Math.max(0.4, h.attackSpeed);
             h.attackAnim = 1;
             this.attackCounter += 1;
 
-            const isCrit = Math.random() < pwr.critChance;
-            const dmg = Math.round(h.damage * pwr.nobunagaAtkMult * (isCrit ? 2.0 : 1.0));
+            const isCrit = Math.random() < pwr.critChance + (h.critChance ?? 0);
+            const bossMult = target.isBoss ? pwr.bossDmgMult : 1;
+            const rangedBonus = h.range >= 150 ? 1 + (this.bonuses.rangedAoeBonusPct ?? 0) : 1;
+            const dmg = Math.round(
+              (h.damage + pwr.flatAtkFromInk) * pwr.globalAtkMult * bossMult * rangedBonus * (isCrit ? 2.0 : 1.0)
+            );
 
-            if (h.range >= 180) {
-              // Ranged projectile
+            if (h.range >= 150) {
+              // Ranged visible projectile (arrow / fireball / bolt)
               this.projectiles.push({
                 id: nextId('pr'),
                 side: 'player',
@@ -661,14 +890,14 @@ export class AfkSquadSimulation {
                 targetId: target.id,
                 progress: 0,
                 flightDuration: 0.24,
-                arcHeight: 24,
+                arcHeight: 22,
                 angle: 0,
-                speed: 420,
+                speed: 440,
                 damage: dmg,
                 knockback: 6,
+                isGunshot: h.heroId === 'nobunaga' || h.heroId === 'masamune' || h.heroId === 'goro',
               });
             } else {
-              // Melee strike
               target.hp -= dmg;
               target.hitFlash = 0.16;
               this.addSlash(target.x, target.y, isCrit ? '#C81D25' : '#161616');
@@ -688,9 +917,8 @@ export class AfkSquadSimulation {
               }
             }
 
-            // Lightning Blade AFK power proc
             if (pwr.lightningPct > 0) {
-              const chainDmg = Math.round(h.damage * pwr.lightningPct);
+              const chainDmg = Math.round(h.damage * pwr.lightningPct * pwr.globalAtkMult);
               target.hp -= chainDmg;
               const secondary = enemies.find((e) => e.id !== target!.id && e.hp > 0);
               if (secondary) {
@@ -701,17 +929,9 @@ export class AfkSquadSimulation {
               }
             }
 
-            // Taiko Shockwave AFK power proc every 4 attacks
             if (pwr.taikoPct > 0 && this.attackCounter % 4 === 0) {
-              const waveDmg = Math.round(h.damage * pwr.taikoPct);
-              this.healHalos.push({
-                id: nextId('tk'),
-                x: target.x,
-                y: target.y,
-                radius: 46,
-                life: 0.35,
-                maxLife: 0.35,
-              });
+              const waveDmg = Math.round(h.damage * pwr.taikoPct * pwr.globalAtkMult);
+              this.healHalos.push({ id: nextId('tk'), x: target.x, y: target.y, radius: 46, life: 0.35, maxLife: 0.35 });
               for (const e of enemies) {
                 if (Math.hypot(e.x - target.x, e.y - target.y) <= 95) {
                   e.hp -= waveDmg;
@@ -721,20 +941,23 @@ export class AfkSquadSimulation {
             }
           }
         } else {
-          // March smoothly toward combat line (keep formation tidy in left/mid screen)
-          const targetX = Math.min(BATTLEFIELD_WIDTH * 0.54, target.x - h.range * 0.78);
-          if (h.x < targetX) {
-            h.x += h.moveSpeed * dt;
-            h.walkPhase = (h.walkPhase ?? 0) + dt * 8;
-          }
-          // Subtle vertical tracking toward target
-          const dy = target.y - h.y;
-          if (Math.abs(dy) > 12) {
-            h.y += Math.sign(dy) * Math.min(Math.abs(dy), h.moveSpeed * 0.45 * dt);
+          // NEVER stop until dist <= h.range!
+          // Melee Dash (ruée) when closing in on a ranged attacker!
+          const isMelee = h.range < 140;
+          const isDashing = isMelee && (target.range >= 140 || bestDist > 130);
+          const speed = isDashing ? h.moveSpeed * 2.35 : h.moveSpeed;
+
+          const vx = (target.x - h.x) / Math.max(1, bestDist);
+          const vy = (target.y - h.y) / Math.max(1, bestDist);
+          h.x = Math.max(36, Math.min(BATTLEFIELD_WIDTH - 36, h.x + vx * speed * dt));
+          h.y = Math.max(135, Math.min(280, h.y + vy * speed * dt));
+          h.walkPhase = (h.walkPhase ?? 0) + dt * (isDashing ? 16 : 9);
+
+          if (isDashing && Math.random() < 0.35) {
+            this.spawnInkParticles(h.x - vx * 12, h.y + 6, '#161616', 1);
           }
         }
       } else {
-        // Drift back to tidy formation while waiting for next spawn
         const slot = SQUAD_FORMATION[hIdx % SQUAD_FORMATION.length];
         h.x += (slot.x - h.x) * Math.min(1, dt * 2.5);
         h.y += (LANE_Y[slot.lane] - h.y) * Math.min(1, dt * 2.5);
@@ -742,17 +965,18 @@ export class AfkSquadSimulation {
       }
     }
 
-    // Update Enemy AI
+    // === ENEMY AI (OWN attackRange + VISIBLE RANGED PROJECTILES) ===
     for (const e of enemies) {
       e.hitFlash = Math.max(0, e.hitFlash - dt);
       e.attackAnim = Math.max(0, e.attackAnim - dt * 3);
-      e.attackCooldown = Math.max(0, e.attackCooldown - dt);
+      const enemyDt = dt * (1 - pwr.enemySlowPct);
+      e.attackCooldown = Math.max(0, e.attackCooldown - enemyDt);
 
       let target: BattlefieldUnit | null = null;
       let bestDist = Infinity;
       for (const h of heroes) {
         if (h.hp <= 0) continue;
-        const d = Math.hypot(h.x - e.x, (h.y - e.y) * 0.65);
+        const d = Math.hypot(h.x - e.x, h.y - e.y);
         if (d < bestDist) {
           bestDist = d;
           target = h;
@@ -763,17 +987,17 @@ export class AfkSquadSimulation {
         if (e.isBoss && e.bossSlamTimer !== undefined) {
           e.bossSlamTimer -= dt;
           if (e.bossSlamTimer <= 0) {
-            e.bossSlamTimer = 5.5;
+            e.bossSlamTimer = 5.2;
             this.telegraphs.push({
               id: nextId('tel'),
               bossId: e.id,
               x: target.x,
               y: target.y,
-              radiusX: 75,
-              radiusY: 42,
-              damage: Math.round(e.damage * 1.9),
+              radiusX: 74,
+              radiusY: 40,
+              damage: Math.round(e.damage * 1.85),
               elapsed: 0,
-              duration: 1.25,
+              duration: 1.2,
             });
           }
         }
@@ -783,26 +1007,51 @@ export class AfkSquadSimulation {
             e.attackCooldown = 1 / Math.max(0.35, e.attackSpeed);
             e.attackAnim = 1;
             const dmg = Math.max(1, Math.round(e.damage * (1 - pwr.dmgReduction)));
-            target.hp -= dmg;
-            target.hitFlash = 0.16;
-            this.addSlash(target.x, target.y, '#C81D25');
-            this.floatingTexts.push({
-              id: nextId('ft'),
-              x: target.x,
-              y: target.y - 18,
-              text: `-${dmg}`,
-              color: '#C81D25',
-              life: 0.55,
-              maxLife: 0.55,
-            });
+
+            if (e.range >= 140) {
+              // Ranged enemy fires visible crimson arrow/bolt!
+              this.projectiles.push({
+                id: nextId('epr'),
+                side: 'enemy',
+                startX: e.x - 10,
+                startY: e.y - 10,
+                x: e.x - 10,
+                y: e.y - 10,
+                targetX: target.x,
+                targetY: target.y - 8,
+                targetId: target.id,
+                progress: 0,
+                flightDuration: 0.32,
+                arcHeight: 20,
+                angle: Math.PI,
+                speed: 360,
+                damage: dmg,
+                knockback: 4,
+              });
+            } else {
+              target.hp -= dmg;
+              target.hitFlash = 0.16;
+              this.addSlash(target.x, target.y, '#C81D25');
+              this.floatingTexts.push({
+                id: nextId('ft'),
+                x: target.x,
+                y: target.y - 18,
+                text: `-${dmg}`,
+                color: '#C81D25',
+                life: 0.55,
+                maxLife: 0.55,
+              });
+              if (pwr.reflectPct > 0) {
+                e.hp -= Math.round(dmg * pwr.reflectPct);
+              }
+            }
           }
         } else {
-          e.x -= e.moveSpeed * dt;
+          const vx = (target.x - e.x) / Math.max(1, bestDist);
+          const vy = (target.y - e.y) / Math.max(1, bestDist);
+          e.x = Math.max(36, Math.min(BATTLEFIELD_WIDTH - 24, e.x + vx * e.moveSpeed * dt));
+          e.y = Math.max(135, Math.min(280, e.y + vy * e.moveSpeed * dt));
           e.walkPhase = (e.walkPhase ?? 0) + dt * 7;
-          const dy = target.y - e.y;
-          if (Math.abs(dy) > 10) {
-            e.y += Math.sign(dy) * Math.min(Math.abs(dy), e.moveSpeed * 0.4 * dt);
-          }
         }
       }
     }
@@ -835,7 +1084,7 @@ export class AfkSquadSimulation {
       }
     }
 
-    // Update Projectiles
+    // Update Projectiles (Player & Enemy)
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const pr = this.projectiles[i];
       pr.progress += dt / Math.max(0.08, pr.flightDuration);
@@ -851,13 +1100,14 @@ export class AfkSquadSimulation {
         if (target) {
           target.hp -= pr.damage;
           target.hitFlash = 0.14;
-          this.spawnInkParticles(target.x, target.y, '#161616', 3);
+          const col = pr.side === 'player' ? '#161616' : '#C81D25';
+          this.spawnInkParticles(target.x, target.y, col, 3);
           this.floatingTexts.push({
             id: nextId('ft'),
             x: target.x,
             y: target.y - 20,
             text: `-${pr.damage}`,
-            color: '#161616',
+            color: col,
             life: 0.6,
             maxLife: 0.6,
           });
@@ -873,6 +1123,17 @@ export class AfkSquadSimulation {
         if (u.side === 'enemy') {
           this.enemiesKilledInStage += 1;
           this.spawnInkParticles(u.x, u.y, '#C81D25', u.isBoss ? 18 : 8);
+
+          // Seal Explosion power proc on enemy death!
+          if (pwr.sealExplosionPct > 0) {
+            const expDmg = Math.round(u.maxHp * Math.min(0.4, pwr.sealExplosionPct * 0.4));
+            for (const other of enemies) {
+              if (other.id !== u.id && other.hp > 0 && Math.hypot(other.x - u.x, other.y - u.y) <= 95) {
+                other.hp -= expDmg;
+              }
+            }
+          }
+
           this.decals.push({
             id: nextId('dc'),
             x: u.x,
@@ -884,19 +1145,50 @@ export class AfkSquadSimulation {
             life: 2.2,
             maxLife: 2.2,
           });
-          const mult = this.bonuses.vermilionLootMult;
+
+          const mult = this.bonuses.vermilionLootMult * pwr.hideyoshiLootMult;
           const stageFactor = 1 + (this.stage - 1) * 0.22;
+          const inkMult = this.dungeonMode === 'ink_mine' ? 5 : 1;
+          const woodMult = this.dungeonMode === 'bamboo_forest' ? 5 : 1;
+          const equipBoost = 1 + (this.celestialTalents.equip_loot ?? 0) * 0.35;
+          const baseDrop = u.isBoss ? 0.65 : this.dungeonMode === 'bamboo_forest' ? 0.22 : 0.07;
+          const xpBoost = (1 + (this.bonuses.combatXpBonusPct ?? 0)) * pwr.hideyoshiLootMult;
+
           callbacks.onEnemyKilled({
-            pureInk: Math.round(3.5 * stageFactor * mult * (u.isBoss ? 5 : 1) * 10) / 10,
-            wood: Math.round(2.5 * stageFactor * mult * (u.isBoss ? 4 : 1) * 10) / 10,
-            seals: u.isBoss ? Math.max(2, Math.round(3 * mult)) : Math.random() < 0.14 ? 1 : 0,
-            runXp: u.isBoss ? 45 : 14,
-            masterXp: u.isBoss ? 30 : 3,
+            pureInk: Math.round(3.5 * stageFactor * mult * inkMult * (u.isBoss ? 5 : 1) * 10) / 10,
+            wood: Math.round(2.5 * stageFactor * mult * woodMult * (u.isBoss ? 4 : 1) * 10) / 10,
+            seals:
+              this.dungeonMode === 'boss_tower'
+                ? Math.max(4, Math.round((4 + this.stage) * mult))
+                : u.isBoss
+                ? Math.max(2, Math.round(3 * mult))
+                : Math.random() < 0.14
+                ? 1
+                : 0,
+            runXp: Math.round((u.isBoss ? 45 : 14) * xpBoost),
+            masterXp: Math.round((u.isBoss ? 24 : 2) * xpBoost),
+            equipDropChance: Math.min(0.95, baseDrop * equipBoost),
           });
           this.units.splice(i, 1);
         } else {
-          // Fallen hero stays dead until next stage clear (or defeat if all fall)
-          u.hp = 0;
+          // Chapelet de Résurrection: auto-revive first fallen hero per stage with 60% HP!
+          if (pwr.hasResurrection && !this.resurrectionUsedInStage) {
+            this.resurrectionUsedInStage = true;
+            u.hp = Math.round(u.maxHp * 0.6);
+            this.healHalos.push({ id: nextId('res'), x: u.x, y: u.y, radius: 34, life: 0.75, maxLife: 0.75 });
+            this.floatingTexts.push({
+              id: nextId('ft'),
+              x: u.x,
+              y: u.y - 36,
+              text: '★ RÉSURRECTION !',
+              color: '#B47B2B',
+              isCrit: true,
+              life: 1.0,
+              maxLife: 1.0,
+            });
+          } else {
+            u.hp = 0;
+          }
         }
       }
     }
@@ -904,9 +1196,16 @@ export class AfkSquadSimulation {
     // Check Stage Clear
     const livingEnemies = this.units.some((u) => u.side === 'enemy' && u.hp > 0);
     if (!livingEnemies && this.pendingSpawns.length === 0) {
-      const isLegendaryBoss = this.stage % 10 === 0;
-      const isMiniBoss = !isLegendaryBoss && this.stage % 5 === 0;
-      const bonusSeals = isLegendaryBoss ? 8 : isMiniBoss ? 3 : 1;
+      const isLegendaryBoss = this.dungeonMode === 'campaign' && this.stage % 10 === 0;
+      const isMiniBoss = this.dungeonMode === 'campaign' && !isLegendaryBoss && this.stage % 5 === 0;
+      const bonusSeals =
+        this.dungeonMode === 'boss_tower'
+          ? 4 + Math.min(8, this.stage)
+          : isLegendaryBoss
+          ? 8
+          : isMiniBoss
+          ? 3
+          : 1;
       const bonusScrolls = isLegendaryBoss ? 1 : 0;
       const masterXp = isLegendaryBoss ? 120 : isMiniBoss ? 45 : 15;
 
@@ -918,17 +1217,17 @@ export class AfkSquadSimulation {
         bonusSeals,
         bonusScrolls,
         masterXp,
+        dungeonMode: this.dungeonMode,
       });
 
-      // Heal survivors + revive fallen allies at 35% HP for next stage
       for (const u of this.units) {
         if (u.side === 'player') {
-          if (u.hp <= 0) u.hp = Math.round(u.maxHp * 0.35);
-          else u.hp = Math.min(u.maxHp, u.hp + Math.round(u.maxHp * 0.22));
+          if (u.hp <= 0) u.hp = Math.round(u.maxHp * 0.4);
+          else u.hp = Math.min(u.maxHp, u.hp + Math.round(u.maxHp * 0.24));
         }
       }
 
-      this.stageTransitionTimer = 0.85;
+      this.stageTransitionTimer = 0.75;
     }
 
     this.updateVisualFX(dt);
@@ -975,9 +1274,11 @@ export class AfkSquadSimulation {
 
     return {
       stage: this.stage,
+      dungeonMode: this.dungeonMode,
+      timeRemaining: this.timeRemaining,
       scrollDistance: this.scrollDistance,
-      isBossStage: this.stage % 10 === 0,
-      isMiniBossStage: this.stage % 5 === 0 && this.stage % 10 !== 0,
+      isBossStage: this.dungeonMode === 'boss_tower' || this.stage % 10 === 0,
+      isMiniBossStage: this.dungeonMode === 'campaign' && this.stage % 5 === 0 && this.stage % 10 !== 0,
       squadAliveCount: aliveHeroes.length,
       squadTotalCount: heroes.length,
       gateHp: totalHp,

@@ -79,9 +79,19 @@ export function computeSanctuaryBonuses(buildings: PlacedBuilding[]): SanctuaryB
   let expeditionInkStartBonus = 0;
   let expeditionInkRegenBonus = 0;
   let upgradeDiscount = 0;
+  let combatXpBonusPct = 0;
+  let rangedAoeBonusPct = 0;
+  let gachaEpicLegBonusPct = 0;
+  let forgeDiscountPct = 0;
+  let minPowerRarityBoost = 0;
+  let synergyBoostPct = 0;
+  let heroUpgradeDiscountPct = 0;
+  let celestialPagodaMult = 1;
 
   const hasTenshu = buildings.some((b) => b.buildingId === 'tenshu_castle');
   const hasKaresansui = buildings.some((b) => b.buildingId === 'karesansui_garden');
+  const hasCedarWarehouse = buildings.some((b) => b.buildingId === 'cedar_warehouse');
+  const hasCelestialPagoda = buildings.some((b) => b.buildingId === 'celestial_nine_roof_pagoda');
   const bellFoundryCount = buildings.filter((b) => b.buildingId === 'bronze_bell_foundry').length;
   const pathSynergyMult = hasTenshu ? 2 : 1;
 
@@ -337,7 +347,9 @@ export function computeSanctuaryBonuses(buildings: PlacedBuilding[]): SanctuaryB
       if (
         n.buildingId === 'tenshu_castle' ||
         n.buildingId === 'calligraphy_academy' ||
-        n.buildingId === 'forbidden_library'
+        n.buildingId === 'forbidden_library' ||
+        n.buildingId === 'shogun_military_academy' ||
+        n.buildingId === 'celestial_nine_roof_pagoda'
       ) {
         const val = n.buildingId === 'forbidden_library' ? 20 : 30;
         bonusPct += val;
@@ -433,7 +445,35 @@ export function computeSanctuaryBonuses(buildings: PlacedBuilding[]): SanctuaryB
       case 'karesansui_garden':
         xpPerSec += 0.5 * mult;
         break;
+      case 'sword_training_hall':
+        combatXpBonusPct += 0.15 * mult;
+        meleeDamageBonusPct += 0.1 * mult;
+        break;
+      case 'fireworks_workshop':
+        rangedAoeBonusPct += 0.2 * mult;
+        break;
+      case 'ancestors_shrine':
+        gachaEpicLegBonusPct += 0.05 * mult;
+        break;
+      case 'whetstone_quarry':
+        forgeDiscountPct = Math.min(0.45, forgeDiscountPct + 0.12 * levelMult);
+        break;
+      case 'imperial_calligraphy_pavilion':
+        minPowerRarityBoost += bLevel;
+        break;
+      case 'shogun_military_academy':
+        synergyBoostPct += 0.25 * levelMult;
+        heroUpgradeDiscountPct = Math.min(0.4, heroUpgradeDiscountPct + 0.2);
+        break;
+      case 'celestial_nine_roof_pagoda':
+        celestialPagodaMult = 1.5;
+        break;
     }
+  }
+
+  // Cedar Warehouse multiplies all Bamboo Forests (wood production x1.5)
+  if (hasCedarWarehouse) {
+    cedarWoodPerSec *= 1.5;
   }
 
   // Grand Tenshu global +25% city production multiplier
@@ -451,6 +491,16 @@ export function computeSanctuaryBonuses(buildings: PlacedBuilding[]): SanctuaryB
     cedarWoodPerSec *= 1.3;
     scrollFragmentsPerSec *= 1.3;
     vermilionSealsPerSec *= 1.3;
+  }
+
+  // Celestial Nine-Roof Pagoda: +50% all production & hero stats
+  if (hasCelestialPagoda) {
+    pureInkPerSec *= 1.5;
+    cedarWoodPerSec *= 1.5;
+    scrollFragmentsPerSec *= 1.5;
+    vermilionSealsPerSec *= 1.5;
+    globalUnitHpBonusPct += 0.5;
+    meleeDamageBonusPct += 0.5;
   }
 
   return {
@@ -478,6 +528,14 @@ export function computeSanctuaryBonuses(buildings: PlacedBuilding[]): SanctuaryB
     expeditionInkStartBonus,
     expeditionInkRegenBonus,
     upgradeDiscount,
+    combatXpBonusPct,
+    rangedAoeBonusPct,
+    gachaEpicLegBonusPct,
+    forgeDiscountPct,
+    minPowerRarityBoost,
+    synergyBoostPct,
+    heroUpgradeDiscountPct,
+    celestialPagodaMult,
     cellBonuses,
     synergyLinks,
   };

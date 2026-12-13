@@ -222,24 +222,37 @@ export const BattlefieldCanvas: React.FC = () => {
           ctx.restore();
         }
 
-        // 9. Curved Arrows / Projectiles
+        // 9. Curved Arrows / Vermilion Fireballs / Gunshots (Player & Enemy)
         for (const pr of snap.projectiles) {
           ctx.save();
           ctx.translate(pr.x * scaleX, pr.y * scaleY);
           ctx.rotate(pr.angle);
-          ctx.strokeStyle = '#161616';
-          ctx.lineWidth = 2.4;
-          ctx.beginPath();
-          ctx.moveTo(-10, 0);
-          ctx.lineTo(9, 0);
-          ctx.stroke();
-          ctx.fillStyle = '#C81D25';
-          ctx.beginPath();
-          ctx.moveTo(11, 0);
-          ctx.lineTo(4, -3.5);
-          ctx.lineTo(4, 3.5);
-          ctx.closePath();
-          ctx.fill();
+          if (pr.isGunshot) {
+            ctx.fillStyle = '#C81D25';
+            ctx.beginPath();
+            ctx.arc(0, 0, 4.5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#B47B2B';
+            ctx.beginPath();
+            ctx.arc(-6, 0, 2.5, 0, Math.PI * 2);
+            ctx.fill();
+          } else {
+            const shaftColor = pr.side === 'enemy' ? '#C81D25' : '#161616';
+            const tipColor = pr.side === 'enemy' ? '#161616' : '#C81D25';
+            ctx.strokeStyle = shaftColor;
+            ctx.lineWidth = 2.4;
+            ctx.beginPath();
+            ctx.moveTo(-10, 0);
+            ctx.lineTo(9, 0);
+            ctx.stroke();
+            ctx.fillStyle = tipColor;
+            ctx.beginPath();
+            ctx.moveTo(11, 0);
+            ctx.lineTo(4, -3.5);
+            ctx.lineTo(4, 3.5);
+            ctx.closePath();
+            ctx.fill();
+          }
           ctx.restore();
         }
 
