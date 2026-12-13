@@ -119,27 +119,52 @@ function drawHeroSilhouette(
   const capeWave = Math.sin(t * 7 + u.x * 0.04) * 5;
   const swing = u.attackAnim > 0 ? Math.sin(u.attackAnim * Math.PI) * 0.85 : 0;
 
-  // === MYTHIC SOLAR / STORM / THUNDER / MOON HALO BEHIND KAMI ===
-  if (heroId === 'amaterasu' || heroId === 'susanoo' || heroId === 'raijin' || heroId === 'tsukuyomi') {
+  // === MYTHIC SOLAR / STORM / THUNDER / MOON / KAMI HALO ===
+  if (
+    heroId === 'amaterasu' ||
+    heroId === 'susanoo' ||
+    heroId === 'raijin' ||
+    heroId === 'tsukuyomi' ||
+    heroId === 'izanagi' ||
+    heroId === 'izanami' ||
+    heroId === 'bishamonten' ||
+    heroId === 'benzaiten' ||
+    heroId === 'orochi' ||
+    heroId === 'fujin' ||
+    heroId === 'kaguya'
+  ) {
     ctx.save();
     ctx.strokeStyle =
-      heroId === 'amaterasu' || heroId === 'raijin'
+      heroId === 'amaterasu' || heroId === 'raijin' || heroId === 'kaguya' || heroId === 'bishamonten'
         ? '#B47B2B'
-        : heroId === 'tsukuyomi'
+        : heroId === 'tsukuyomi' || heroId === 'izanami'
         ? '#161616'
+        : heroId === 'fujin' || heroId === 'benzaiten' || heroId === 'izanagi'
+        ? '#2F5D50'
         : '#C81D25';
     ctx.lineWidth = 2.4;
     ctx.beginPath();
     ctx.arc(0, -10, 18 + Math.sin(t * 5) * 2, 0, Math.PI * 2);
     ctx.stroke();
-    if (heroId === 'raijin') {
-      // Ring of celestial Taiko drums around Raijin!
-      for (let d = 0; d < 6; d++) {
-        const a = t * 1.6 + (d * Math.PI * 2) / 6;
-        ctx.fillStyle = '#C81D25';
+    if (heroId === 'raijin' || heroId === 'fujin') {
+      const count = heroId === 'raijin' ? 6 : 4;
+      for (let d = 0; d < count; d++) {
+        const a = t * 1.8 + (d * Math.PI * 2) / count;
+        ctx.fillStyle = heroId === 'raijin' ? '#C81D25' : '#2E4A62';
         ctx.beginPath();
         ctx.arc(Math.cos(a) * 19, -10 + Math.sin(a) * 19, 3.2, 0, Math.PI * 2);
         ctx.fill();
+      }
+    }
+    if (heroId === 'orochi') {
+      // Coiling vermilion-ink dragon heads behind Orochi
+      ctx.strokeStyle = '#C81D25';
+      ctx.lineWidth = 2.2;
+      for (let h = -2; h <= 2; h++) {
+        ctx.beginPath();
+        ctx.moveTo(-4, 0);
+        ctx.quadraticCurveTo(-18, h * 9 + Math.sin(t * 4 + h) * 3, -25, h * 11 - 6);
+        ctx.stroke();
       }
     }
     ctx.restore();
@@ -158,8 +183,8 @@ function drawHeroSilhouette(
     }
   }
 
-  // === TOMOE GOZEN / TAKEDA SHINGEN: ARMORED HORSE MOUNT ===
-  if (heroId === 'tomoe' || heroId === 'shingen') {
+  // === TOMOE GOZEN / TAKEDA SHINGEN / MAEDA KEIJI: ARMORED HORSE MOUNT ===
+  if (heroId === 'tomoe' || heroId === 'shingen' || heroId === 'keiji') {
     ctx.fillStyle = '#292524';
     ctx.beginPath();
     ctx.ellipse(-2, 10, 18, 9, 0, 0, Math.PI * 2);
@@ -188,7 +213,14 @@ function drawHeroSilhouette(
   }
 
   // 1. Flowing Animated Cape / Haori Cloak
-  ctx.fillStyle = heroId === 'nobunaga' || heroId === 'kojiro' ? '#C81D25' : heroId === 'seimei' ? '#F4EFE6' : accent;
+  ctx.fillStyle =
+    heroId === 'nobunaga' || heroId === 'kojiro' || heroId === 'shuten'
+      ? '#C81D25'
+      : heroId === 'okita' || heroId === 'hijikata' || heroId === 'saito'
+      ? '#2E4A62'
+      : heroId === 'seimei' || heroId === 'kaguya'
+      ? '#F4EFE6'
+      : accent;
   ctx.strokeStyle = '#161616';
   ctx.lineWidth = 1.2;
   ctx.beginPath();
@@ -289,7 +321,18 @@ function drawHeroSilhouette(
     ctx.lineTo(8, -31);
     ctx.lineTo(1, -22);
     ctx.fill();
-  } else if (heroId === 'amaterasu' || heroId === 'susanoo' || heroId === 'raijin' || heroId === 'tsukuyomi') {
+  } else if (
+    heroId === 'amaterasu' ||
+    heroId === 'susanoo' ||
+    heroId === 'raijin' ||
+    heroId === 'tsukuyomi' ||
+    heroId === 'izanagi' ||
+    heroId === 'izanami' ||
+    heroId === 'bishamonten' ||
+    heroId === 'benzaiten' ||
+    heroId === 'orochi' ||
+    heroId === 'fujin'
+  ) {
     // Golden Kami Crown
     ctx.fillStyle = '#B47B2B';
     ctx.beginPath();
@@ -300,7 +343,18 @@ function drawHeroSilhouette(
     ctx.lineTo(7, -21);
     ctx.closePath();
     ctx.fill();
-  } else if (heroId === 'kenta' || heroId === 'kaze' || heroId === 'riku') {
+  } else if (heroId === 'shuten') {
+    // Allied Oni Crimson Horns
+    ctx.fillStyle = '#C81D25';
+    ctx.beginPath();
+    ctx.moveTo(-5, -21);
+    ctx.lineTo(-9, -31);
+    ctx.lineTo(-1, -22);
+    ctx.moveTo(5, -21);
+    ctx.lineTo(9, -31);
+    ctx.lineTo(1, -22);
+    ctx.fill();
+  } else if (heroId === 'kenta' || heroId === 'kaze' || heroId === 'riku' || heroId === 'kenji') {
     // Conical Kasa Straw Hat
     ctx.fillStyle = '#B47B2B';
     ctx.strokeStyle = '#161616';
@@ -440,18 +494,32 @@ function drawHeroSilhouette(
       ctx.fillRect(sx - 3, sy - 4, 6, 8);
       ctx.strokeRect(sx - 3, sy - 4, 6, 8);
     }
-  } else if (heroId === 'taro') {
-    // Heavy Woodcutter Battle Axe
+  } else if (heroId === 'taro' || heroId === 'kintoki') {
+    // Heavy Woodcutter / Golden Masakari Battle Axe
     ctx.strokeStyle = '#292524';
     ctx.lineWidth = 3.2;
     ctx.beginPath();
     ctx.moveTo(-4, 10);
     ctx.lineTo(16, -14);
     ctx.stroke();
-    ctx.fillStyle = '#161616';
+    ctx.fillStyle = heroId === 'kintoki' ? '#B47B2B' : '#161616';
     ctx.beginPath();
-    ctx.arc(16, -12, 9, -0.8, 1.1);
+    ctx.arc(16, -12, 9.5, -0.8, 1.1);
     ctx.closePath();
+    ctx.fill();
+  } else if (heroId === 'ryoma') {
+    // Katana + Revolver dual Bakumatsu silhouette
+    ctx.strokeStyle = '#161616';
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.moveTo(-4, 4);
+    ctx.lineTo(24, -14);
+    ctx.moveTo(4, 2);
+    ctx.lineTo(18, 2);
+    ctx.stroke();
+    ctx.fillStyle = '#B47B2B';
+    ctx.beginPath();
+    ctx.arc(19, 2, 2.2, 0, Math.PI * 2);
     ctx.fill();
   } else {
     // Twin Shinobi Blades / Wind Fan
@@ -477,11 +545,13 @@ function drawEnemySilhouette(
   const vermilion = '#C81D25';
   const swing = u.attackAnim > 0 ? Math.sin(u.attackAnim * Math.PI) * 0.9 : 0;
 
-  if (arch === 'ink_specter') {
-    // Floating ghostly ink-wash specter with tattered kimono sleeves
+  if (arch === 'ink_specter' || arch === 'yuki_onna') {
+    // Floating ghostly ink-wash specter or pale Snow Woman
     const floatY = Math.sin(t * 5 + u.x) * 4;
     ctx.translate(0, floatY);
-    ctx.fillStyle = 'rgba(22, 22, 22, 0.88)';
+    ctx.fillStyle = arch === 'yuki_onna' ? 'rgba(234, 226, 211, 0.94)' : 'rgba(22, 22, 22, 0.88)';
+    ctx.strokeStyle = arch === 'yuki_onna' ? '#2E4A62' : '#161616';
+    ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.moveTo(-12, 18);
     ctx.quadraticCurveTo(-15, -6, 0, -22);
@@ -490,12 +560,107 @@ function drawEnemySilhouette(
     ctx.quadraticCurveTo(-5, 12, -12, 18);
     ctx.closePath();
     ctx.fill();
-    // Glowing vermilion eyes
-    ctx.fillStyle = vermilion;
+    ctx.stroke();
+    // Glowing eyes
+    ctx.fillStyle = arch === 'yuki_onna' ? '#2E4A62' : vermilion;
     ctx.beginPath();
     ctx.arc(3, -12, 2.3, 0, Math.PI * 2);
     ctx.arc(-2, -12, 2.3, 0, Math.PI * 2);
     ctx.fill();
+    return;
+  }
+
+  if (arch === 'gashadokuro') {
+    // Giant Ink Skeleton (Gashadokuro)
+    ctx.fillStyle = '#F4EFE6';
+    ctx.strokeStyle = '#161616';
+    ctx.lineWidth = 2;
+    // Ribcage
+    for (let r = -6; r <= 8; r += 5) {
+      ctx.beginPath();
+      ctx.ellipse(0, r, 11, 2.5, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    // Giant Skull
+    ctx.beginPath();
+    ctx.arc(0, -18, 10, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = vermilion;
+    ctx.beginPath();
+    ctx.arc(-3.5, -18, 2.6, 0, Math.PI * 2);
+    ctx.arc(3.5, -18, 2.6, 0, Math.PI * 2);
+    ctx.fill();
+    return;
+  }
+
+  if (arch === 'corrupt_ink_dragon') {
+    // Coiling Corrupt Ink Dragon
+    const wave = Math.sin(t * 5 + u.x * 0.05) * 4;
+    ctx.strokeStyle = '#161616';
+    ctx.lineWidth = 8;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-22, 12 + wave);
+    ctx.quadraticCurveTo(-8, -14 - wave, 4, 2);
+    ctx.quadraticCurveTo(14, 14, 18, -14 + wave * 0.5);
+    ctx.stroke();
+    ctx.strokeStyle = vermilion;
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+    ctx.fillStyle = '#B47B2B';
+    ctx.beginPath();
+    ctx.arc(19, -15 + wave * 0.5, 3, 0, Math.PI * 2);
+    ctx.fill();
+    return;
+  }
+
+  if (arch === 'swamp_kappa') {
+    // Jade-shelled Swamp Kappa
+    ctx.fillStyle = '#2F5D50';
+    ctx.strokeStyle = '#161616';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.ellipse(-4, 2, 11, 13, 0.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#3F7D58';
+    ctx.beginPath();
+    ctx.arc(2, -13, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    // Water dish on head
+    ctx.fillStyle = '#F4EFE6';
+    ctx.beginPath();
+    ctx.ellipse(2, -19, 5, 2, 0, 0, Math.PI * 2);
+    ctx.fill();
+    return;
+  }
+
+  if (arch === 'inugami' || arch === 'nekomata') {
+    // Agile Yokai Spirit Beast (quadruped)
+    ctx.fillStyle = arch === 'inugami' ? '#161616' : '#292524';
+    ctx.beginPath();
+    ctx.ellipse(0, 6, 14, 7, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(12, -2, 6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = vermilion;
+    ctx.beginPath();
+    ctx.arc(14, -3, 2, 0, Math.PI * 2);
+    ctx.fill();
+    // Twin tails for Nekomata
+    ctx.strokeStyle = vermilion;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(-12, 4);
+    ctx.quadraticCurveTo(-22, -8, -18, -16);
+    if (arch === 'nekomata') {
+      ctx.moveTo(-12, 4);
+      ctx.quadraticCurveTo(-24, 2, -22, -10);
+    }
+    ctx.stroke();
     return;
   }
 

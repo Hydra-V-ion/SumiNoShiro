@@ -9,13 +9,14 @@ import {
 } from '../data/endgameData';
 import { BUILDINGS, getBuildingMaxCount, getXpForNextLevel } from '../data/gameData';
 import {
+  DRAWABLE_POWER_ORDER,
   getHeroLevelUpCost,
   HEROES,
-  POWER_ORDER,
   POWERS,
   RARITY_ORDER,
   rollGachaHero,
 } from '../data/heroesData';
+import { TRANSCENDENT_RECIPES } from '../data/v11Content';
 import { AfkSquadSimulation } from '../engine/afkCombatEngine';
 import { createEmptyLoot } from '../engine/combatEngine';
 import { canPlaceFootprint, computeSanctuaryBonuses } from '../engine/synergyEngine';
@@ -60,7 +61,7 @@ const DEFAULT_STATS = {
 };
 
 const INITIAL_SANCTUARY: SanctuaryState = {
-  version: 9,
+  version: 11,
   hasSeenV5Intro: true,
   gridSize: 6,
   buildings: [
@@ -129,10 +130,26 @@ function loadSanctuary(): SanctuaryState {
         ? parsed.activeSquad
         : ['kenta', null, null, null, null];
 
+    // Preserve every owned/equipped Forge item safely across save migrations
+    const restoredInventory = Array.isArray(parsed.inventory)
+      ? parsed.inventory
+          .filter(
+            (it): it is SanctuaryState['inventory'][number] =>
+              Boolean(it && typeof it.uid === 'string' && typeof it.templateId === 'string')
+          )
+          .map((it) => ({
+            uid: it.uid,
+            templateId: it.templateId,
+            rarity: it.rarity ?? 'common',
+            level: typeof it.level === 'number' ? it.level : 0,
+            ...(it.equippedHeroId ? { equippedHeroId: it.equippedHeroId } : {}),
+          }))
+      : INITIAL_SANCTUARY.inventory;
+
     return {
-      version: 9,
+      version: 11,
       hasSeenV5Intro: true,
-      gridSize: Math.max(6, Math.min(12, parsed.gridSize)),
+      gridSize: Math.max(6, Math.min(16, parsed.gridSize)),
       buildings: parsed.buildings.map((b) => ({ ...b, level: b.level ?? 1 })),
       resources: {
         pureInk: parsed.resources?.pureInk ?? 75,
@@ -155,7 +172,7 @@ function loadSanctuary(): SanctuaryState {
       ownedHeroes,
       activeSquad,
       freeGachaAvailable: parsed.freeGachaAvailable ?? true,
-      inventory: Array.isArray(parsed.inventory) ? parsed.inventory : INITIAL_SANCTUARY.inventory,
+      inventory: restoredInventory,
       claimedAchievements: Array.isArray(parsed.claimedAchievements) ? parsed.claimedAchievements : [],
       stats: { ...DEFAULT_STATS, ...(parsed.stats ?? {}) },
       celestialInk: parsed.celestialInk ?? 0,
@@ -173,83 +190,144 @@ function loadSanctuary(): SanctuaryState {
   }
 }
 
+function mergeInventoryPreservingEquipped(
+  current: SanctuaryState['inventory'],
+  incoming: SanctuaryState['inventory'],
+  maxUnequipped = 200
+): SanctuaryState['inventory'] {
+  if (incoming.length === 0) return current;
+  const all = [...current, ...incoming];
+  const equipped = all.filter((it) => Boolean(it.equippedHeroId));
+  const unequipped = all.filter((it) => !it.equippedHeroId);
+  if (unequipped.length <= maxUnequipped) return all;
+  // Never drop equipped items; only trim oldest unequipped lowest-tier items if > 200
+  const keptUnequipped = [...unequipped]
+    .sort((a, b) => {
+      const rDiff = RARITY_ORDER.indexOf(b.rarity) - RARITY_ORDER.indexOf(a.rarity);
+      if (rDiff !== 0) return rDiff;
+      return b.level - a.level;
+    })
+    .slice(0, maxUnequipped);
+  return [...equipped, ...keptUnequipped];
+}
+
 let powerUidCounter = 1;
-function makePower(powerId: PowerId, rank: 1 | 2 | 3 | 4 | 5 = 1): EquippedPower {
+function makePower(powerId: PowerId, rank = 1, isTranscendent = false): EquippedPower {
   return {
     uid: `pwr_${Date.now()}_${powerUidCounter++}`,
     powerId,
     rank,
+    stacks: 1,
+    isTranscendent,
   };
 }
 
 function rollPowerChoices(count = 3): PowerId[] {
-  return [...POWER_ORDER].sort(() => Math.random() - 0.5).slice(0, count);
+  return [...DRAWABLE_POWER_ORDER].sort(() => Math.random() - 0.5).slice(0, count);
+}
+
+function checkTranscendentEvolutions(slots: EquippedPower[]): {
+  nextSlots: EquippedPower[];
+  unlockedName: string | null;
+} {
+  const ownedIds = new Set(slots.map((s) => s.powerId));
+  let unlockedName: string | null = null;
+  const next = [...slots];
+
+  for (const recipe of TRANSCENDENT_RECIPES) {
+    if (ownedIds.has(recipe.a) && ownedIds.has(recipe.b) && !ownedIds.has(recipe.result)) {
+      next.unshift(makePower(recipe.result, 1, true));
+      ownedIds.add(recipe.result);
+      unlockedName = POWERS[recipe.result].name;
+    }
+  }
+  return { nextSlots: next, unlockedName };
 }
 
 function addOrMergePowerIntoSlots(
-  slots: (EquippedPower | null)[],
-  powerId: PowerId
-): { nextSlots: (EquippedPower | null)[]; mergedIdx: number; notice: string; maxRank: number } {
+  slots: EquippedPower[],
+  powerId: PowerId,
+  autoMerge = true
+): {
+  nextSlots: EquippedPower[];
+  mergedIdx: number;
+  notice: string;
+  maxRank: number;
+  transcendentName: string | null;
+} {
   const next = [...slots];
-  const emptyIdx = next.findIndex((s) => s === null);
-  if (emptyIdx !== -1) {
-    next[emptyIdx] = makePower(powerId, 1);
-    return { nextSlots: next, mergedIdx: emptyIdx, notice: `Pouvoir : ${POWERS[powerId].name}`, maxRank: 1 };
+  let mergedIdx = -1;
+  let notice = `Pouvoir : ${POWERS[powerId].name}`;
+  let maxRank = 1;
+
+  if (autoMerge) {
+    const matchIdx = next.findIndex((s) => s.powerId === powerId);
+    if (matchIdx !== -1) {
+      const cur = next[matchIdx];
+      const nextRank = Math.min(10, cur.rank + 1);
+      const nextStacks = (cur.stacks ?? 1) + 1;
+      next[matchIdx] = { ...cur, rank: nextRank, stacks: nextStacks };
+      mergedIdx = matchIdx;
+      maxRank = nextRank;
+      notice = `${POWERS[powerId].name} → R.${nextRank} (×${nextStacks}) !`;
+    } else {
+      next.push(makePower(powerId, 1));
+      mergedIdx = next.length - 1;
+    }
+  } else {
+    next.push(makePower(powerId, 1));
+    mergedIdx = next.length - 1;
   }
 
-  const matchIdx = next.findIndex((s) => s && s.powerId === powerId && s.rank < 5);
-  if (matchIdx !== -1 && next[matchIdx]) {
-    const nextRank = Math.min(5, next[matchIdx]!.rank + 1) as 1 | 2 | 3 | 4 | 5;
-    next[matchIdx] = { ...next[matchIdx]!, rank: nextRank };
-    return {
-      nextSlots: next,
-      mergedIdx: matchIdx,
-      notice: `${POWERS[powerId].name} → Rang ${nextRank} !`,
-      maxRank: nextRank,
-    };
+  const evo = checkTranscendentEvolutions(next);
+  if (evo.unlockedName) {
+    notice = `★ TRANSCENDANCE : ${evo.unlockedName} !`;
+    mergedIdx = 0;
   }
 
-  let lowestIdx = 0;
-  for (let i = 1; i < next.length; i++) {
-    if ((next[i]?.rank ?? 0) < (next[lowestIdx]?.rank ?? 99)) lowestIdx = i;
-  }
-  next[lowestIdx] = makePower(powerId, 1);
-  return { nextSlots: next, mergedIdx: lowestIdx, notice: `Pouvoir : ${POWERS[powerId].name}`, maxRank: 1 };
+  return {
+    nextSlots: evo.nextSlots,
+    mergedIdx,
+    notice,
+    maxRank,
+    transcendentName: evo.unlockedName,
+  };
 }
 
-function mergeAllIdenticalPowers(slots: (EquippedPower | null)[]): {
-  nextSlots: (EquippedPower | null)[];
+function mergeAllIdenticalPowers(slots: EquippedPower[]): {
+  nextSlots: EquippedPower[];
   merges: number;
   lastIdx: number;
   highestRank: number;
+  transcendentName: string | null;
 } {
-  const next = [...slots];
+  const byId = new Map<PowerId, EquippedPower>();
   let merges = 0;
-  let lastIdx = -1;
   let highestRank = 1;
-  let changed = true;
-  while (changed) {
-    changed = false;
-    for (let i = 0; i < next.length; i++) {
-      const a = next[i];
-      if (!a || a.rank >= 5) continue;
-      for (let j = i + 1; j < next.length; j++) {
-        const b = next[j];
-        if (b && b.powerId === a.powerId && b.rank === a.rank) {
-          const nr = (a.rank + 1) as 1 | 2 | 3 | 4 | 5;
-          next[i] = { ...a, rank: nr };
-          next[j] = null;
-          merges += 1;
-          lastIdx = i;
-          highestRank = Math.max(highestRank, nr);
-          changed = true;
-          break;
-        }
-      }
-      if (changed) break;
+
+  for (const s of slots) {
+    const existing = byId.get(s.powerId);
+    if (!existing) {
+      byId.set(s.powerId, { ...s, stacks: s.stacks ?? 1 });
+      highestRank = Math.max(highestRank, s.rank);
+    } else {
+      const nextRank = Math.min(10, existing.rank + s.rank);
+      const nextStacks = (existing.stacks ?? 1) + (s.stacks ?? 1);
+      byId.set(s.powerId, { ...existing, rank: nextRank, stacks: nextStacks });
+      merges += 1;
+      highestRank = Math.max(highestRank, nextRank);
     }
   }
-  return { nextSlots: next, merges, lastIdx, highestRank };
+
+  const compacted = Array.from(byId.values());
+  const evo = checkTranscendentEvolutions(compacted);
+  return {
+    nextSlots: evo.nextSlots,
+    merges,
+    lastIdx: evo.nextSlots.length > 0 ? 0 : -1,
+    highestRank,
+    transcendentName: evo.unlockedName,
+  };
 }
 
 function createInitialExpedition(startStage = 1, dungeonMode: DungeonMode = 'campaign'): ExpeditionState {
@@ -264,9 +342,11 @@ function createInitialExpedition(startStage = 1, dungeonMode: DungeonMode = 'cam
     runLevel: 1,
     runXp: 0,
     runXpToNext: 45,
-    powerSlots: [makePower('lightning_blade', 1), null, null, null, null, null],
+    powerSlots: [makePower('lightning_blade', 1)],
     pendingPowerChoices: null,
     autoChoiceEnabled: false,
+    autoMergeEnabled: true,
+    stageModifier: null,
     stageClearBanner: null,
     droppedItemsCount: 0,
     expeditionInk: 0,
@@ -357,6 +437,7 @@ interface GameContextValue {
   fuseAllPowers: () => number;
   discardPowerSlot: (idx: number) => void;
   toggleAutoChoice: () => void;
+  toggleAutoMerge: () => void;
   triggerDragonStroke: () => boolean;
   retreatExpedition: () => void;
   finishExpeditionModal: () => void;
@@ -670,8 +751,9 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const expandGrid = useCallback(() => {
-    if (sanctuary.gridSize >= 12) return false;
+    if (sanctuary.gridSize >= 16) return false;
     if (sanctuary.scribeLevel < 5 && sanctuary.gridSize >= 8) return false;
+    if (sanctuary.scribeLevel < 20 && sanctuary.gridSize >= 12) return false;
     if (sanctuary.resources.blankScrolls < 1) return false;
 
     soundEngine.playPentatonicFanfare();
@@ -732,7 +814,8 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       const luckMult =
         Math.pow(2, sanctuary.celestialTalents?.gacha_luck ?? 0) *
-        (1 + (bonuses.gachaEpicLegBonusPct ?? 0) * 5);
+        (1 + (bonuses.gachaEpicLegBonusPct ?? 0) * 5) *
+        (bonuses.mythicGachaBonusMult ?? 1);
       const results: GachaPullResult[] = [];
       const nextOwned = { ...sanctuary.ownedHeroes };
       const nextSquad = [...sanctuary.activeSquad];
@@ -1012,14 +1095,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     (startStage = 1, dungeonMode: DungeonMode = 'campaign') => {
       const squad = sanctuary.activeSquad.filter((id): id is HeroId => Boolean(id));
       const finalSquad: HeroId[] = squad.length > 0 ? squad : ['kenta'];
-      const initialPowers: (EquippedPower | null)[] = [
-        makePower('lightning_blade', 1),
-        null,
-        null,
-        null,
-        null,
-        null,
-      ];
+      const initialPowers: EquippedPower[] = [makePower('lightning_blade', 1)];
 
       const sim = new AfkSquadSimulation(
         Math.max(1, startStage),
@@ -1079,6 +1155,53 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     let accDrops: ReturnType<typeof rollEquipmentDrop>[] = [];
     let clearedStageInfo: { stage: number; isBoss: boolean; dungeonMode: DungeonMode } | null = null;
 
+    const flushSanctuaryLoot = () => {
+      const pInk = accInk;
+      const pWood = accWood;
+      const pSeals = accSeals;
+      const pScrolls = accScrolls;
+      const pMasterXp = accMasterXp;
+      const pKills = accKills;
+      const pDrops = accDrops;
+      const pClear = clearedStageInfo;
+
+      accInk = 0;
+      accWood = 0;
+      accSeals = 0;
+      accScrolls = 0;
+      accMasterXp = 0;
+      accKills = 0;
+      accDrops = [];
+      clearedStageInfo = null;
+
+      if (pInk > 0 || pWood > 0 || pSeals > 0 || pScrolls > 0 || pKills > 0 || pClear || pDrops.length > 0) {
+        setSanctuary((prev) => ({
+          ...prev,
+          highestStageReached:
+            pClear && pClear.dungeonMode === 'campaign'
+              ? Math.max(prev.highestStageReached, pClear.stage + 1)
+              : prev.highestStageReached,
+          stats: {
+            ...prev.stats,
+            bossTowerRecord:
+              pClear && pClear.dungeonMode === 'boss_tower'
+                ? Math.max(prev.stats?.bossTowerRecord ?? 0, pClear.stage)
+                : prev.stats?.bossTowerRecord ?? 0,
+          },
+          inventory: mergeInventoryPreservingEquipped(prev.inventory, pDrops),
+          totalEnemiesDefeated: prev.totalEnemiesDefeated + pKills,
+          resources: {
+            pureInk: prev.resources.pureInk + pInk,
+            cedarWood: prev.resources.cedarWood + pWood,
+            vermilionSeals: prev.resources.vermilionSeals + pSeals,
+            blankScrolls: prev.resources.blankScrolls + pScrolls,
+          },
+        }));
+      }
+      if (pMasterXp > 0) gainXp(pMasterXp);
+      return { pInk, pWood, pSeals, pScrolls, pKills, pDrops, pClear };
+    };
+
     const tick = (now: number) => {
       const rawDt = Math.min(0.05, (now - lastTime) / 1000);
       lastTime = now;
@@ -1119,6 +1242,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
             };
           },
           onDungeonTimerEnd: () => {
+            flushSanctuaryLoot();
             soundEngine.playPentatonicFanfare();
             setSanctuary((prev) => ({
               ...prev,
@@ -1130,6 +1254,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
             setExpedition((prev) => ({ ...prev, status: 'act_victory' }));
           },
           onSquadDefeated: () => {
+            flushSanctuaryLoot();
             soundEngine.playBossRoar();
             setExpedition((prev) => ({ ...prev, status: 'defeat' }));
           },
@@ -1138,54 +1263,9 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         uiSyncAccum += dt;
         if (uiSyncAccum >= 0.14) {
           uiSyncAccum = 0;
-          const pInk = accInk;
-          const pWood = accWood;
-          const pSeals = accSeals;
-          const pScrolls = accScrolls;
           const pRunXp = accRunXp;
-          const pMasterXp = accMasterXp;
-          const pKills = accKills;
-          const pDrops = accDrops;
-          const pClear = clearedStageInfo;
-
-          accInk = 0;
-          accWood = 0;
-          accSeals = 0;
-          accScrolls = 0;
           accRunXp = 0;
-          accMasterXp = 0;
-          accKills = 0;
-          accDrops = [];
-          clearedStageInfo = null;
-
-          if (pInk > 0 || pWood > 0 || pSeals > 0 || pScrolls > 0 || pKills > 0 || pClear || pDrops.length > 0) {
-            setSanctuary((prev) => ({
-              ...prev,
-              highestStageReached:
-                pClear && pClear.dungeonMode === 'campaign'
-                  ? Math.max(prev.highestStageReached, pClear.stage + 1)
-                  : prev.highestStageReached,
-              stats: {
-                ...prev.stats,
-                bossTowerRecord:
-                  pClear && pClear.dungeonMode === 'boss_tower'
-                    ? Math.max(prev.stats?.bossTowerRecord ?? 0, pClear.stage)
-                    : prev.stats?.bossTowerRecord ?? 0,
-              },
-              inventory:
-                pDrops.length > 0
-                  ? [...prev.inventory, ...pDrops].slice(-60)
-                  : prev.inventory,
-              totalEnemiesDefeated: prev.totalEnemiesDefeated + pKills,
-              resources: {
-                pureInk: prev.resources.pureInk + pInk,
-                cedarWood: prev.resources.cedarWood + pWood,
-                vermilionSeals: prev.resources.vermilionSeals + pSeals,
-                blankScrolls: prev.resources.blankScrolls + pScrolls,
-              },
-            }));
-          }
-          if (pMasterXp > 0) gainXp(pMasterXp);
+          const { pInk, pWood, pSeals, pScrolls, pKills, pDrops, pClear } = flushSanctuaryLoot();
 
           const snapNow = afkCombatRef.current?.getSnapshot();
 
@@ -1206,21 +1286,21 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
               const choices = rollPowerChoices(3);
 
               if (prev.autoChoiceEnabled) {
-                const existingIds = new Set(
-                  nextPowerSlots.filter((s): s is EquippedPower => Boolean(s)).map((s) => s.powerId)
-                );
+                const existingIds = new Set(nextPowerSlots.map((s) => s.powerId));
                 const pick = choices.find((c) => existingIds.has(c)) ?? choices[0];
-                const added = addOrMergePowerIntoSlots(nextPowerSlots, pick);
-                const merged = mergeAllIdenticalPowers(added.nextSlots);
+                const added = addOrMergePowerIntoSlots(nextPowerSlots, pick, prev.autoMergeEnabled);
+                const merged = prev.autoMergeEnabled
+                  ? mergeAllIdenticalPowers(added.nextSlots)
+                  : { nextSlots: added.nextSlots, merges: 0, lastIdx: added.mergedIdx, highestRank: added.maxRank, transcendentName: added.transcendentName };
                 nextPowerSlots = merged.nextSlots;
                 nextHarmony = Math.min(100, nextHarmony + 15);
-                if (merged.merges > 0) {
+                if (merged.merges > 0 || added.maxRank > 1) {
                   setSanctuary((s) => ({
                     ...s,
                     stats: {
                       ...s.stats,
-                      totalFusions: (s.stats?.totalFusions ?? 0) + merged.merges,
-                      maxPowerRank: Math.max(s.stats?.maxPowerRank ?? 1, merged.highestRank),
+                      totalFusions: (s.stats?.totalFusions ?? 0) + Math.max(1, merged.merges),
+                      maxPowerRank: Math.max(s.stats?.maxPowerRank ?? 1, merged.highestRank, added.maxRank),
                     },
                   }));
                 }
@@ -1234,6 +1314,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
             return {
               ...prev,
               stage: snapNow?.stage ?? prev.stage,
+              stageModifier: snapNow?.stageModifier ?? prev.stageModifier,
               timeRemaining: snapNow?.timeRemaining,
               runLevel: nextRunLvl,
               runXp: nextRunXp,
@@ -1261,7 +1342,10 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
 
     rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
+    return () => {
+      cancelAnimationFrame(rafId);
+      flushSanctuaryLoot();
+    };
   }, [
     expedition.active,
     expedition.status,
@@ -1281,7 +1365,18 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const selectPowerChoice = useCallback((powerId: PowerId) => {
     soundEngine.playSuzuMerge(2);
     setExpedition((prev) => {
-      const added = addOrMergePowerIntoSlots(prev.powerSlots, powerId);
+      const added = addOrMergePowerIntoSlots(prev.powerSlots, powerId, prev.autoMergeEnabled);
+      if (added.transcendentName) soundEngine.playPentatonicFanfare();
+      if (added.maxRank > 1) {
+        setSanctuary((s) => ({
+          ...s,
+          stats: {
+            ...s.stats,
+            totalFusions: (s.stats?.totalFusions ?? 0) + 1,
+            maxPowerRank: Math.max(s.stats?.maxPowerRank ?? 1, added.maxRank),
+          },
+        }));
+      }
       setLastFusionNotice({ text: added.notice, timestamp: Date.now() });
       setLastFusedSlot({ idx: added.mergedIdx, timestamp: Date.now() });
       return {
@@ -1300,28 +1395,26 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       let outcome: 'fused' | 'moved' | 'swapped' | 'none' = 'none';
       setExpedition((prev) => {
         const src = prev.powerSlots[fromIdx];
-        if (!src) return prev;
         const dst = prev.powerSlots[toIdx];
+        if (!src || !dst) return prev;
         const next = [...prev.powerSlots];
 
-        if (!dst) {
-          next[toIdx] = src;
-          next[fromIdx] = null;
-          outcome = 'moved';
-          return { ...prev, powerSlots: next };
-        }
-
-        if (src.powerId === dst.powerId && src.rank === dst.rank && src.rank < 5) {
-          const nextRank = (src.rank + 1) as 1 | 2 | 3 | 4 | 5;
-          next[toIdx] = { ...dst, rank: nextRank };
-          next[fromIdx] = null;
+        if (src.powerId === dst.powerId && dst.rank < 10) {
+          const nextRank = Math.min(10, src.rank + dst.rank);
+          const nextStacks = (src.stacks ?? 1) + (dst.stacks ?? 1);
+          next[toIdx] = { ...dst, rank: nextRank, stacks: nextStacks };
+          next.splice(fromIdx, 1);
+          const evo = checkTranscendentEvolutions(next);
           outcome = 'fused';
           soundEngine.playSuzuMerge(nextRank);
+          if (evo.unlockedName) soundEngine.playPentatonicFanfare();
           setLastFusionNotice({
-            text: `${POWERS[dst.powerId].name} → Rang ${nextRank} !`,
+            text: evo.unlockedName
+              ? `★ TRANSCENDANCE : ${evo.unlockedName} !`
+              : `${POWERS[dst.powerId].name} → R.${nextRank} !`,
             timestamp: Date.now(),
           });
-          setLastFusedSlot({ idx: toIdx, timestamp: Date.now() });
+          setLastFusedSlot({ idx: Math.min(toIdx, evo.nextSlots.length - 1), timestamp: Date.now() });
           setSanctuary((s) => ({
             ...s,
             stats: {
@@ -1331,7 +1424,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
             },
           }));
           gainXp(3);
-          return { ...prev, harmony: Math.min(100, prev.harmony + 25), powerSlots: next };
+          return { ...prev, harmony: Math.min(100, prev.harmony + 25), powerSlots: evo.nextSlots };
         }
 
         next[toIdx] = src;
@@ -1347,12 +1440,17 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const fuseAllPowers = useCallback(() => {
     let total = 0;
     setExpedition((prev) => {
-      const { nextSlots, merges, lastIdx, highestRank } = mergeAllIdenticalPowers(prev.powerSlots);
+      const { nextSlots, merges, lastIdx, highestRank, transcendentName } = mergeAllIdenticalPowers(
+        prev.powerSlots
+      );
       total = merges;
-      if (merges > 0) {
+      if (merges > 0 || transcendentName) {
         soundEngine.playSuzuMerge(3);
+        if (transcendentName) soundEngine.playPentatonicFanfare();
         setLastFusionNotice({
-          text: `${merges} Fusion${merges > 1 ? 's' : ''} de Pouvoir !`,
+          text: transcendentName
+            ? `★ TRANSCENDANCE : ${transcendentName} !`
+            : `${merges} Fusion${merges > 1 ? 's' : ''} de Pouvoir !`,
           timestamp: Date.now(),
         });
         if (lastIdx >= 0) setLastFusedSlot({ idx: lastIdx, timestamp: Date.now() });
@@ -1364,7 +1462,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
             maxPowerRank: Math.max(s.stats?.maxPowerRank ?? 1, highestRank),
           },
         }));
-        gainXp(3 * merges);
+        gainXp(3 * Math.max(1, merges));
         return { ...prev, powerSlots: nextSlots, harmony: Math.min(100, prev.harmony + merges * 20) };
       }
       return prev;
@@ -1374,9 +1472,8 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const discardPowerSlot = useCallback((idx: number) => {
     setExpedition((prev) => {
-      if (!prev.powerSlots[idx]) return prev;
-      const next = [...prev.powerSlots];
-      next[idx] = null;
+      if (!prev.powerSlots[idx] || prev.powerSlots.length <= 1) return prev;
+      const next = prev.powerSlots.filter((_, i) => i !== idx);
       return { ...prev, powerSlots: next };
     });
   }, []);
@@ -1385,8 +1482,14 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setExpedition((prev) => {
       const nextAuto = !prev.autoChoiceEnabled;
       if (nextAuto && prev.pendingPowerChoices && prev.pendingPowerChoices.length > 0) {
-        const added = addOrMergePowerIntoSlots(prev.powerSlots, prev.pendingPowerChoices[0]);
-        const merged = mergeAllIdenticalPowers(added.nextSlots);
+        const added = addOrMergePowerIntoSlots(
+          prev.powerSlots,
+          prev.pendingPowerChoices[0],
+          prev.autoMergeEnabled
+        );
+        const merged = prev.autoMergeEnabled
+          ? mergeAllIdenticalPowers(added.nextSlots)
+          : { nextSlots: added.nextSlots };
         return {
           ...prev,
           autoChoiceEnabled: true,
@@ -1396,6 +1499,17 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         };
       }
       return { ...prev, autoChoiceEnabled: nextAuto };
+    });
+  }, []);
+
+  const toggleAutoMerge = useCallback(() => {
+    setExpedition((prev) => {
+      const nextMerge = !prev.autoMergeEnabled;
+      if (nextMerge) {
+        const merged = mergeAllIdenticalPowers(prev.powerSlots);
+        return { ...prev, autoMergeEnabled: true, powerSlots: merged.nextSlots };
+      }
+      return { ...prev, autoMergeEnabled: false };
     });
   }, []);
 
@@ -1476,6 +1590,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         fuseAllPowers,
         discardPowerSlot,
         toggleAutoChoice,
+        toggleAutoMerge,
         triggerDragonStroke,
         retreatExpedition,
         finishExpeditionModal,

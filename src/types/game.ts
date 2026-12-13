@@ -47,7 +47,21 @@ export type BuildingId =
   | 'imperial_calligraphy_pavilion'
   | 'cedar_warehouse'
   | 'shogun_military_academy'
-  | 'celestial_nine_roof_pagoda';
+  | 'celestial_nine_roof_pagoda'
+  | 'shinsengumi_dojo'
+  | 'wind_altar'
+  | 'thunder_altar'
+  | 'vermilion_fire_altar'
+  | 'primordial_ink_altar'
+  | 'scroll_exchange'
+  | 'legendary_armory'
+  | 'sacred_onsen'
+  | 'imperial_scriptorium'
+  | 'tengu_watchtower'
+  | 'deities_shrine'
+  | 'grand_tenshu_keep'
+  | 'horizon_grand_torii'
+  | 'amaterasu_celestial_palace';
 
 export interface BuildingDefinition {
   id: BuildingId;
@@ -55,7 +69,7 @@ export interface BuildingDefinition {
   japaneseName: string;
   kanji: string;
   category: BuildingCategory;
-  footprint?: 1 | 2;
+  footprint?: 1 | 2 | 3;
   unlockLevel: number;
   maxCount?: number;
   maxCountMax?: number;
@@ -116,6 +130,11 @@ export interface SanctuaryBonuses {
   synergyBoostPct: number;
   heroUpgradeDiscountPct: number;
   celestialPagodaMult: number;
+  // V11 building bonuses
+  onsenRegenPct: number;
+  tenguCritBonusPct: number;
+  horizonDifficultyReduction: number;
+  mythicGachaBonusMult: number;
   cellBonuses: Record<string, { totalBonusPct: number; activeSynergies: string[]; upgradeDiscountPct?: number }>;
   synergyLinks: SynergyLink[];
 }
@@ -278,7 +297,24 @@ export interface BattlefieldUnit {
   id: string;
   cardId?: string;
   heroId?: HeroId;
-  enemyArchetype?: 'oni_grunt' | 'oni_brute' | 'ink_specter' | 'crimson_archer' | 'oni_miniboss' | 'oni_warlord';
+  enemyArchetype?:
+    | 'oni_grunt'
+    | 'oni_brute'
+    | 'ink_specter'
+    | 'crimson_archer'
+    | 'oni_miniboss'
+    | 'oni_warlord'
+    | 'ronin_deserter'
+    | 'shadow_ninja'
+    | 'corrupt_monk'
+    | 'swamp_kappa'
+    | 'yuki_onna'
+    | 'gashadokuro'
+    | 'demon_samurai'
+    | 'inugami'
+    | 'nekomata'
+    | 'lava_golem'
+    | 'corrupt_ink_dragon';
   side: 'player' | 'enemy';
   name: string;
   kanji: string;
@@ -484,7 +520,31 @@ export type HeroId =
   | 'ieyasu'
   | 'tametomo'
   | 'raijin'
-  | 'tsukuyomi';
+  | 'tsukuyomi'
+  | 'daiki'
+  | 'yumi'
+  | 'kenji'
+  | 'shinobu'
+  | 'tetsuo'
+  | 'okita'
+  | 'hijikata'
+  | 'saito'
+  | 'keiji'
+  | 'motonari'
+  | 'motochika'
+  | 'tsuna'
+  | 'raiko'
+  | 'kintoki'
+  | 'ryoma'
+  | 'mitsuhide'
+  | 'kaguya'
+  | 'shuten'
+  | 'izanagi'
+  | 'izanami'
+  | 'bishamonten'
+  | 'benzaiten'
+  | 'orochi'
+  | 'fujin';
 
 export type HeroClass =
   | 'lancer'
@@ -601,7 +661,44 @@ export type PowerId =
   | 'dimensional_slash'
   | 'elemental_harmony'
   | 'vermilion_phoenix_breath'
-  | 'master_scribe_pact';
+  | 'master_scribe_pact'
+  // V11 +30 Powers
+  | 'ink_crow_swarm'
+  | 'origami_dragon'
+  | 'lunar_orbs'
+  | 'northern_ice_lances'
+  | 'stone_golem_summon'
+  | 'vermilion_butterflies'
+  | 'rising_sun_beam'
+  | 'calligraphy_meteors'
+  | 'katana_mastery'
+  | 'piercing_arrows'
+  | 'phantom_double_strike'
+  | 'execution_blade'
+  | 'elemental_overload'
+  | 'corrosive_ink_venom'
+  | 'shamisen_wave'
+  | 'imperial_armor_break'
+  | 'jade_skin'
+  | 'hot_spring_regen'
+  | 'absorbing_ink_shield'
+  | 'loot_magnet'
+  | 'scribe_xp_blessing'
+  | 'temp_invulnerability'
+  | 'second_wind'
+  | 'torii_barrier'
+  | 'common_ascension'
+  | 'mythic_resonance'
+  | 'power_overcharge'
+  | 'element_catalyst'
+  | 'frenzied_tempo'
+  | 'ancestors_heritage'
+  // V11 5 Transcendent Duo Powers
+  | 'fujin_raijin_wrath'
+  | 'asura_demon_thirst'
+  | 'explosive_shadow_deluge'
+  | 'imperial_command'
+  | 'celestial_scroll_rupture';
 
 export interface PowerDefinition {
   id: PowerId;
@@ -612,13 +709,28 @@ export interface PowerDefinition {
   accent: string;
   baseValue: number;
   unit: string;
+  isTranscendent?: boolean;
 }
 
 export interface EquippedPower {
   uid: string;
   powerId: PowerId;
-  rank: 1 | 2 | 3 | 4 | 5;
+  rank: number; // 1..10 (unlimited scaling!)
+  stacks?: number;
+  isTranscendent?: boolean;
   assignedHeroId?: HeroId;
+}
+
+export interface StageModifier {
+  id: string;
+  name: string;
+  kanji: string;
+  description: string;
+  enemySpeedMult?: number;
+  enemyHpMult?: number;
+  lootMult?: number;
+  lightningStorm?: boolean;
+  critBonusPct?: number;
 }
 
 export type DungeonMode = 'campaign' | 'ink_mine' | 'bamboo_forest' | 'boss_tower';
@@ -679,9 +791,11 @@ export interface ExpeditionState {
   runLevel: number;
   runXp: number;
   runXpToNext: number;
-  powerSlots: (EquippedPower | null)[];
+  powerSlots: EquippedPower[];
   pendingPowerChoices: PowerId[] | null;
   autoChoiceEnabled: boolean;
+  autoMergeEnabled: boolean;
+  stageModifier: StageModifier | null;
   stageClearBanner: { stage: number; isBoss: boolean; timestamp: number } | null;
   droppedItemsCount: number;
   expeditionInk: number;

@@ -7,6 +7,8 @@ import { BattlefieldCanvas } from './BattlefieldCanvas';
 import {
   ArrowLeft,
   Bot,
+  ChevronDown,
+  ChevronUp,
   Combine,
   FastForward,
   Flame,
@@ -34,6 +36,7 @@ export const ExpeditionView: React.FC = () => {
     fuseAllPowers,
     discardPowerSlot,
     toggleAutoChoice,
+    toggleAutoMerge,
     triggerDragonStroke,
     retreatExpedition,
     finishExpeditionModal,
@@ -41,8 +44,10 @@ export const ExpeditionView: React.FC = () => {
 
   const [selectedPowerIdx, setSelectedPowerIdx] = useState<number | null>(null);
   const [dragFromIdx, setDragFromIdx] = useState<number | null>(null);
+  const [powersExpanded, setPowersExpanded] = useState(false);
 
   const snap = afkCombatRef.current?.getSnapshot();
+  const activeModifier = snap?.stageModifier ?? expedition.stageModifier;
   const stage = snap?.stage ?? expedition.stage;
   const isLegendaryBoss = stage % 10 === 0;
   const isMiniBoss = !isLegendaryBoss && stage % 5 === 0;
@@ -110,6 +115,14 @@ export const ExpeditionView: React.FC = () => {
                 +{expedition.droppedItemsCount} Équip.
               </span>
             )}
+            {activeModifier && (
+              <span
+                className="px-2 py-0.5 bg-[#EFE8D8] border border-[#C81D25] text-[#C81D25] text-xs font-display font-bold whitespace-nowrap"
+                title={activeModifier.description}
+              >
+                {activeModifier.kanji} {activeModifier.name}
+              </span>
+            )}
           </div>
 
           <div className="flex items-center gap-2 sm:gap-4 font-mono-stats text-xs sm:text-sm shrink-0">
@@ -129,33 +142,48 @@ export const ExpeditionView: React.FC = () => {
         <BattlefieldCanvas />
       </section>
 
-      {/* ZONE CENTRALE : AUTEL DES POUVOIRS DE RUN (6 SLOTS AFK) + ESCOUADE */}
+      {/* ZONE CENTRALE : AUTEL DES POUVOIRS ILLIMITÉS (LEGACY OF DEFENSE) + ESCOUADE */}
       <section className="parchment-panel sumi-brush-frame px-2 sm:px-3.5 py-1.5 sm:py-2 flex-1 min-h-0 flex flex-col justify-between gap-1.5 overflow-hidden">
         {/* Barre d'actions compacte sur 1 ligne */}
         <div className="flex items-center justify-between gap-1.5 border-b border-[#1A1917]/40 sm:border-b-2 sm:border-[#1A1917] pb-1 sm:pb-1.5 shrink-0">
           <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
             <span className="font-display font-bold text-xs sm:text-base uppercase text-[#161616] whitespace-nowrap">
-              Pouvoirs · Niv.{expedition.runLevel}
+              Pouvoirs ({expedition.powerSlots.length}) · Niv.{expedition.runLevel}
             </span>
             <div
-              className="w-14 sm:w-24 h-2.5 sm:h-3 bg-[#F4EFE6] border border-[#1A1917] overflow-hidden"
+              className="w-12 sm:w-20 h-2.5 sm:h-3 bg-[#F4EFE6] border border-[#1A1917] overflow-hidden"
               title={`XP de Run : ${expedition.runXp} / ${expedition.runXpToNext}`}
             >
               <div className="h-full bg-[#B47B2B] transition-all" style={{ width: `${runXpPct}%` }} />
             </div>
-            {lastFusionNotice && Date.now() - lastFusionNotice.timestamp < 2500 && (
+            {lastFusionNotice && Date.now() - lastFusionNotice.timestamp < 2800 && (
               <span className="hidden md:inline-block hanko-seal px-2 py-0.5 text-xs font-display font-bold animate-hanko-stamp">
                 {lastFusionNotice.text}
               </span>
             )}
           </div>
 
-          <div className="flex items-center gap-1 sm:gap-2 overflow-x-auto no-scrollbar">
+          <div className="flex items-center gap-1 sm:gap-1.5 overflow-x-auto no-scrollbar">
+            {/* Mode Auto-Fusion */}
+            <button
+              type="button"
+              onClick={toggleAutoMerge}
+              className={`px-2 sm:px-2.5 py-1 text-xs sm:text-sm font-display font-bold border border-[#1A1917] flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 ${
+                expedition.autoMergeEnabled
+                  ? 'bg-[#B47B2B] text-[#FAF8F5]'
+                  : 'bg-[#F4EFE6] text-[#161616] hover:bg-[#EAE2D3]'
+              }`}
+              title="Fusionne automatiquement les pouvoirs identiques obtenus (R.1 → R.10)"
+            >
+              <Combine className="w-3.5 h-3.5" />
+              Auto-Fus. {expedition.autoMergeEnabled ? 'ON' : 'OFF'}
+            </button>
+
             {/* Mode Auto-Choix AFK */}
             <button
               type="button"
               onClick={toggleAutoChoice}
-              className={`px-2 sm:px-3 py-1 text-xs sm:text-sm font-display font-bold border border-[#1A1917] flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`px-2 sm:px-2.5 py-1 text-xs sm:text-sm font-display font-bold border border-[#1A1917] flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 ${
                 expedition.autoChoiceEnabled
                   ? 'bg-[#2E4A62] text-[#FAF8F5]'
                   : 'bg-[#F4EFE6] text-[#161616] hover:bg-[#EAE2D3]'
@@ -172,7 +200,7 @@ export const ExpeditionView: React.FC = () => {
                 type="button"
                 onClick={triggerDragonStroke}
                 disabled={expedition.harmony < 100}
-                className={`px-2 sm:px-3 py-1 text-xs sm:text-sm font-display font-bold border border-[#1A1917] flex items-center gap-1 whitespace-nowrap ${
+                className={`px-2 sm:px-2.5 py-1 text-xs sm:text-sm font-display font-bold border border-[#1A1917] flex items-center gap-1 whitespace-nowrap ${
                   expedition.harmony >= 100
                     ? 'hanko-seal tutorial-pulse cursor-pointer'
                     : 'bg-[#F4EFE6] text-[#161616] cursor-default'
@@ -198,28 +226,37 @@ export const ExpeditionView: React.FC = () => {
                 fuseAllPowers();
                 setSelectedPowerIdx(null);
               }}
-              className="px-2 sm:px-3 py-1 text-xs sm:text-sm font-display font-bold border border-[#1A1917] bg-[#161616] text-[#FAF8F5] hover:bg-[#C81D25] flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+              className="px-2 sm:px-2.5 py-1 text-xs sm:text-sm font-display font-bold border border-[#1A1917] bg-[#161616] text-[#FAF8F5] hover:bg-[#C81D25] flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
             >
               <Combine className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
               Fusionner
             </button>
+
+            {/* Vue compacte / détaillée */}
+            <button
+              type="button"
+              onClick={() => setPowersExpanded((v) => !v)}
+              className="px-1.5 py-1 text-xs font-mono-stats font-bold border border-[#1A1917] bg-[#F4EFE6] text-[#161616] hover:bg-[#EAE2D3] cursor-pointer shrink-0"
+              title={powersExpanded ? 'Mode compact' : 'Afficher plus de détails'}
+            >
+              {powersExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+            </button>
           </div>
         </div>
 
-        {/* Autel des 6 Pouvoirs de Run (1 rangée horizontale fluide sur mobile, grille 6 cols sur desktop) */}
-        <div className="flex-1 min-h-0 flex items-center overflow-hidden">
-          <div className="flex lg:grid lg:grid-cols-6 gap-1.5 sm:gap-2.5 overflow-x-auto overflow-y-hidden no-scrollbar snap-x w-full items-center">
+        {/* Collection ILLIMITÉE des Pouvoirs de Run (scrollable, badges R.1->R.10, cumul ×N, Transcendants) */}
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain pr-0.5">
+          <div className="flex flex-wrap gap-1.5 sm:gap-2 content-start">
             {expedition.powerSlots.map((slot, idx) => {
-              const def = slot ? POWERS[slot.powerId] : null;
+              const def = POWERS[slot.powerId];
+              if (!def) return null;
               const isSelected = selectedPowerIdx === idx;
               const selectedSlot = selectedPowerIdx !== null ? expedition.powerSlots[selectedPowerIdx] : null;
               const canMerge =
                 selectedSlot &&
-                slot &&
                 selectedPowerIdx !== idx &&
                 selectedSlot.powerId === slot.powerId &&
-                selectedSlot.rank === slot.rank &&
-                slot.rank < 4;
+                slot.rank < 10;
               const showEnso =
                 lastFusedSlot !== null &&
                 lastFusedSlot.idx === idx &&
@@ -227,8 +264,8 @@ export const ExpeditionView: React.FC = () => {
 
               return (
                 <div
-                  key={idx}
-                  draggable={Boolean(slot)}
+                  key={slot.uid}
+                  draggable
                   onDragStart={() => setDragFromIdx(idx)}
                   onDragOver={(e) => e.preventDefault()}
                   onDrop={() => {
@@ -239,14 +276,19 @@ export const ExpeditionView: React.FC = () => {
                     }
                   }}
                   onClick={() => handlePowerSlotClick(idx)}
-                  className={`relative min-w-[96px] w-[96px] sm:min-w-[125px] sm:w-[125px] lg:min-w-0 lg:w-auto h-[106px] sm:h-[130px] snap-start shrink-0 p-1.5 sm:p-2 border flex flex-col items-center justify-between text-center select-none transition-all overflow-hidden ${
-                    slot
-                      ? isSelected
-                        ? 'bg-[#FAF6EE] border-[#C81D25] ring-2 ring-[#C81D25] cursor-pointer'
-                        : canMerge
-                        ? 'bg-[#FAF6EE] border-[#B47B2B] ring-2 ring-[#B47B2B] cursor-pointer'
-                        : 'parchment-card hover:border-[#C81D25] cursor-pointer'
-                      : 'bg-[#FAF6EE]/50 border-dashed border-[#161616]/30'
+                  title={`${def.name} (R.${slot.rank} · ×${slot.stacks ?? 1}) — ${def.description}`}
+                  className={`relative ${
+                    powersExpanded
+                      ? 'w-[120px] sm:w-[144px] min-h-[108px]'
+                      : 'w-[92px] sm:w-[116px] h-[88px] sm:h-[102px]'
+                  } p-1 sm:p-1.5 border flex flex-col items-center justify-between text-center select-none transition-all overflow-hidden ${
+                    slot.isTranscendent
+                      ? 'bg-[#FAF3E0] border-2 border-[#B47B2B] ring-1 ring-[#C81D25] cursor-pointer'
+                      : isSelected
+                      ? 'bg-[#FAF6EE] border-[#C81D25] ring-2 ring-[#C81D25] cursor-pointer'
+                      : canMerge
+                      ? 'bg-[#FAF6EE] border-[#B47B2B] ring-2 ring-[#B47B2B] cursor-pointer'
+                      : 'parchment-card hover:border-[#C81D25] cursor-pointer'
                   }`}
                 >
                   {showEnso && (
@@ -268,54 +310,61 @@ export const ExpeditionView: React.FC = () => {
                     </svg>
                   )}
 
-                  {slot && def ? (
-                    <>
-                      <div className="w-full flex items-center justify-between gap-1 border-b border-[#161616]/20 pb-0.5 shrink-0">
-                        <span
-                          className={`px-1 sm:px-1.5 py-0 text-[10px] sm:text-xs font-mono-stats font-bold ${
-                            slot.rank >= 3
-                              ? 'bg-[#C81D25] text-[#FAF8F5]'
-                              : slot.rank === 2
-                              ? 'bg-[#B47B2B] text-[#FAF8F5]'
-                              : 'bg-[#161616] text-[#FAF8F5]'
-                          }`}
-                        >
-                          R.{slot.rank}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            if (selectedPowerIdx === idx) setSelectedPowerIdx(null);
-                            discardPowerSlot(idx);
-                          }}
-                          className="p-0.5 text-[#161616] hover:text-[#C81D25] cursor-pointer"
-                          title="Retirer ce pouvoir"
-                        >
-                          <X className="w-3 h-3" />
-                        </button>
-                      </div>
-
-                      <div
-                        className="w-8 h-8 sm:w-10 sm:h-10 flex items-center justify-center font-display text-lg sm:text-2xl font-bold text-[#FAF8F5] border border-[#161616] shrink-0"
-                        style={{ backgroundColor: def.accent }}
-                      >
-                        {def.kanji}
-                      </div>
-
-                      <div className="text-[11px] sm:text-sm font-display font-bold text-[#161616] line-clamp-1 leading-tight w-full">
-                        {def.name}
-                      </div>
-
-                      <div className="text-[10px] sm:text-xs font-mono-stats font-bold text-[#292524] leading-none">
-                        +{getPowerRankValue(slot.powerId, slot.rank)}
-                        {def.unit}
-                      </div>
-                    </>
-                  ) : (
-                    <span className="m-auto text-xs font-mono-stats text-[#57534E]">
-                      Autel #{idx + 1}
+                  <div className="w-full flex items-center justify-between gap-0.5 border-b border-[#161616]/20 pb-0.5 shrink-0">
+                    <span
+                      className={`px-1 py-0 text-[10px] font-mono-stats font-bold ${
+                        slot.isTranscendent
+                          ? 'bg-[#B47B2B] text-[#FAF8F5]'
+                          : slot.rank >= 4
+                          ? 'bg-[#C81D25] text-[#FAF8F5]'
+                          : slot.rank >= 2
+                          ? 'bg-[#B47B2B] text-[#FAF8F5]'
+                          : 'bg-[#161616] text-[#FAF8F5]'
+                      }`}
+                    >
+                      {slot.isTranscendent ? '★TR' : `R.${slot.rank}`}
                     </span>
+                    {(slot.stacks ?? 1) > 1 && (
+                      <span className="text-[10px] font-mono-stats font-bold text-[#C81D25]">
+                        ×{slot.stacks}
+                      </span>
+                    )}
+                    {expedition.powerSlots.length > 1 && !slot.isTranscendent && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (selectedPowerIdx === idx) setSelectedPowerIdx(null);
+                          discardPowerSlot(idx);
+                        }}
+                        className="p-0.5 text-[#161616] hover:text-[#C81D25] cursor-pointer"
+                        title="Retirer ce pouvoir"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+
+                  <div
+                    className="w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center font-display text-base sm:text-lg font-bold text-[#FAF8F5] border border-[#161616] shrink-0"
+                    style={{ backgroundColor: def.accent }}
+                  >
+                    {def.kanji}
+                  </div>
+
+                  <div className="text-[10px] sm:text-xs font-display font-bold text-[#161616] line-clamp-1 leading-tight w-full">
+                    {def.name}
+                  </div>
+
+                  <div className="text-[10px] font-mono-stats font-bold text-[#292524] leading-none">
+                    +{getPowerRankValue(slot.powerId, slot.rank)}
+                    {def.unit}
+                  </div>
+
+                  {powersExpanded && (
+                    <div className="text-[10px] text-[#3D3A35] leading-tight line-clamp-2 mt-0.5">
+                      {def.description}
+                    </div>
                   )}
                 </div>
               );

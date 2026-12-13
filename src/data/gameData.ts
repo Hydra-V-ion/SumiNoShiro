@@ -10,6 +10,7 @@ import {
   RelicDefinition,
   RelicId,
 } from '../types/game';
+import { V11_BUILDINGS } from './v11Content';
 
 export const SCRIBE_TITLES: Record<number, string> = {
   1: 'Apprenti Calligraphe',
@@ -21,7 +22,9 @@ export const SCRIBE_TITLES: Record<number, string> = {
   20: 'Seigneur de la Citadelle',
   25: 'Gardien des Neuf Toits',
   35: 'Grand Maître Sumi-e',
-  50: 'Immortel du Pinceau',
+  50: 'Souverain d’Amaterasu',
+  75: 'Empereur du Rouleau',
+  100: 'Divinité du Pinceau',
 };
 
 export function getXpForNextLevel(level: number): number {
@@ -539,7 +542,8 @@ export const BUILDINGS: Record<BuildingId, BuildingDefinition> = {
     cost: { pureInk: 950, cedarWood: 850, vermilionSeals: 45 },
     baseProduction: { pureInk: 12.0, cedarWood: 10.0 },
   },
-};
+  ...(V11_BUILDINGS as Record<string, BuildingDefinition>),
+} as Record<BuildingId, BuildingDefinition>;
 
 export function getBuildingMaxCount(buildingId: BuildingId, scribeLevel: number): number {
   const def = BUILDINGS[buildingId];
@@ -548,7 +552,7 @@ export function getBuildingMaxCount(buildingId: BuildingId, scribeLevel: number)
   if (buildingId === 'suzuri' || buildingId === 'bamboo_forest') {
     return Math.min(6, 3 + Math.floor(Math.max(0, scribeLevel - 1) / 4));
   }
-  if (def.footprint === 2 || buildingId === 'legends_pavilion') return 1;
+  if ((def.footprint ?? 1) >= 2 || buildingId === 'legends_pavilion') return 1;
   return def.maxCount ?? 2;
 }
 
@@ -562,6 +566,8 @@ export const BUILDING_ORDER: BuildingId[] = [
   'bronze_bell_foundry',
   'whetstone_quarry',
   'cedar_warehouse',
+  'scroll_exchange',
+  'imperial_scriptorium',
   'legends_pavilion',
   'calligraphy_dojo',
   'sword_training_hall',
@@ -571,14 +577,23 @@ export const BUILDING_ORDER: BuildingId[] = [
   'black_lacquer_armory',
   'spearman_barracks',
   'shadow_stables',
+  'shinsengumi_dojo',
+  'legendary_armory',
+  'tengu_watchtower',
   'zen_tea_pavilion',
   'cherry_garden',
   'print_workshop',
   'vermilion_shrine',
   'glyph_altar',
   'ancestors_shrine',
+  'wind_altar',
+  'thunder_altar',
+  'vermilion_fire_altar',
+  'primordial_ink_altar',
   'astronomy_observatory',
   'imperial_calligraphy_pavilion',
+  'sacred_onsen',
+  'deities_shrine',
   'ink_path',
   'calligraphic_bridge',
   'calligraphy_academy',
@@ -587,6 +602,9 @@ export const BUILDING_ORDER: BuildingId[] = [
   'tenshu_castle',
   'shogun_military_academy',
   'celestial_nine_roof_pagoda',
+  'grand_tenshu_keep',
+  'horizon_grand_torii',
+  'amaterasu_celestial_palace',
 ];
 
 export const CARDS: Record<string, CardDefinition> = {

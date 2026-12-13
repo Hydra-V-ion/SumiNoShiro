@@ -404,6 +404,139 @@ export const BuildingIllustration: React.FC<BuildingArtProps> = ({
           <line x1="32" y1="4" x2="32" y2="12" stroke="#B47B2B" strokeWidth="3" />
         </svg>
       );
+
+    case 'shinsengumi_dojo':
+      return (
+        <svg viewBox="0 0 64 64" className={className} fill="none">
+          <path d="M8 26 Q32 10 56 26 H8 Z" fill="#2E4A62" stroke="#161616" strokeWidth="2" />
+          <rect x="14" y="26" width="36" height="28" fill="#F4EFE6" stroke="#161616" strokeWidth="2.2" />
+          <path d="M18 44 L26 36 L34 44 L42 36 L46 40" stroke="#2E4A62" strokeWidth="3" />
+          <path d="M22 30 H42" stroke="#C81D25" strokeWidth="2.5" />
+        </svg>
+      );
+
+    case 'wind_altar':
+      return (
+        <svg viewBox="0 0 64 64" className={className} fill="none">
+          <circle cx="32" cy="32" r="22" stroke="#2F5D50" strokeWidth="2.5" fill="#F4EFE6" />
+          <path d="M16 26 Q32 14 48 26 M14 36 Q32 24 50 36 M20 46 Q32 38 44 46" stroke="#2F5D50" strokeWidth="3" strokeLinecap="round" />
+        </svg>
+      );
+
+    case 'thunder_altar':
+      return (
+        <svg viewBox="0 0 64 64" className={className} fill="none">
+          <circle cx="32" cy="32" r="22" stroke="#B47B2B" strokeWidth="2.5" fill="#F4EFE6" />
+          <path d="M36 12 L22 34 H33 L28 52 L44 28 H32 Z" fill="#B47B2B" stroke="#161616" strokeWidth="1.6" />
+        </svg>
+      );
+
+    case 'vermilion_fire_altar':
+      return (
+        <svg viewBox="0 0 64 64" className={className} fill="none">
+          <circle cx="32" cy="32" r="22" stroke="#C81D25" strokeWidth="2.5" fill="#F4EFE6" />
+          <path d="M32 12 C42 24 46 36 38 46 C34 50 28 50 24 46 C18 38 22 24 32 12 Z" fill="#C81D25" stroke="#161616" strokeWidth="1.8" />
+          <circle cx="32" cy="38" r="5" fill="#B47B2B" />
+        </svg>
+      );
+
+    case 'primordial_ink_altar':
+      return (
+        <svg viewBox="0 0 64 64" className={className} fill="none">
+          <circle cx="32" cy="32" r="22" stroke="#161616" strokeWidth="3" fill="#EAE2D3" />
+          <circle cx="32" cy="32" r="13" fill="#161616" />
+          <circle cx="32" cy="32" r="4" fill="#F4EFE6" />
+        </svg>
+      );
+
+    case 'scroll_exchange':
+      return (
+        <svg viewBox="0 0 64 64" className={className} fill="none">
+          <rect x="12" y="18" width="40" height="28" rx="4" fill="#F4EFE6" stroke="#161616" strokeWidth="2.4" />
+          <rect x="8" y="14" width="6" height="36" rx="2" fill="#B47B2B" stroke="#161616" strokeWidth="1.6" />
+          <rect x="50" y="14" width="6" height="36" rx="2" fill="#B47B2B" stroke="#161616" strokeWidth="1.6" />
+          <circle cx="32" cy="32" r="6" fill="#C81D25" />
+        </svg>
+      );
+
+    case 'legendary_armory':
+      return (
+        <svg viewBox="0 0 64 64" className={className} fill="none">
+          <path d="M10 24 Q32 8 54 24 H10 Z" fill="#161616" />
+          <rect x="14" y="24" width="36" height="30" fill="#292524" stroke="#B47B2B" strokeWidth="2.4" />
+          <path d="M22 48 L42 28 M42 48 L22 28" stroke="#B47B2B" strokeWidth="3" strokeLinecap="round" />
+        </svg>
+      );
+
+    case 'sacred_onsen':
+      return (
+        <svg viewBox="0 0 64 64" className={className} fill="none">
+          <ellipse cx="32" cy="44" rx="22" ry="12" fill="#EAE2D3" stroke="#161616" strokeWidth="2.4" />
+          <ellipse cx="32" cy="44" rx="15" ry="7" fill="#2E4A62" />
+          <path d="M22 30 Q18 22 24 14 M32 28 Q28 18 34 10 M42 30 Q38 22 44 14" stroke="#C81D25" strokeWidth="2.4" strokeLinecap="round" />
+        </svg>
+      );
+
+    case 'imperial_scriptorium':
+      return (
+        <svg viewBox="0 0 64 64" className={className} fill="none">
+          <path d="M6 26 Q32 8 58 26 H6 Z" fill="#C81D25" stroke="#161616" strokeWidth="2" />
+          <rect x="12" y="26" width="40" height="28" fill="#F4EFE6" stroke="#161616" strokeWidth="2.2" />
+          <path d="M20 34 H44 M20 42 H40 M20 48 H34" stroke="#161616" strokeWidth="2.2" />
+        </svg>
+      );
+
+    case 'tengu_watchtower':
+      return (
+        <svg viewBox="0 0 64 64" className={className} fill="none">
+          <path d="M20 56 L26 22 H38 L44 56 Z" fill="#292524" stroke="#161616" strokeWidth="2.2" />
+          <path d="M8 22 Q32 8 56 22 Z" fill="#C81D25" stroke="#161616" strokeWidth="1.8" />
+          <circle cx="32" cy="34" r="5" fill="#B47B2B" />
+        </svg>
+      );
+
+    case 'deities_shrine':
+      return (
+        <svg viewBox="0 0 64 64" className={className} fill="none">
+          <path d="M8 20 Q32 10 56 20 L50 26 H14 Z" fill="#B47B2B" stroke="#161616" strokeWidth="2" />
+          <rect x="14" y="26" width="36" height="28" fill="#F4EFE6" stroke="#161616" strokeWidth="2.2" />
+          <circle cx="32" cy="40" r="9" stroke="#C81D25" strokeWidth="2.5" />
+          <circle cx="32" cy="40" r="3" fill="#B47B2B" />
+        </svg>
+      );
+
+    case 'grand_tenshu_keep':
+      return (
+        <svg viewBox="0 0 64 64" className={className} fill="none">
+          <path d="M6 58 L12 42 H52 L58 58 Z" fill="#292524" stroke="#161616" strokeWidth="2" />
+          <rect x="14" y="30" width="36" height="12" fill="#F4EFE6" stroke="#161616" strokeWidth="2" />
+          <path d="M8 30 Q32 20 56 30 Z" fill="#161616" />
+          <rect x="20" y="18" width="24" height="10" fill="#F4EFE6" stroke="#161616" strokeWidth="2" />
+          <path d="M14 18 Q32 8 50 18 Z" fill="#C81D25" stroke="#B47B2B" strokeWidth="1.8" />
+          <circle cx="32" cy="8" r="3.5" fill="#B47B2B" />
+        </svg>
+      );
+
+    case 'horizon_grand_torii':
+      return (
+        <svg viewBox="0 0 64 64" className={className} fill="none">
+          <path d="M4 16 Q32 24 60 16 L56 24 Q32 30 8 24 Z" fill="#C81D25" stroke="#161616" strokeWidth="2" />
+          <rect x="12" y="28" width="40" height="5" fill="#C81D25" stroke="#161616" strokeWidth="1.6" />
+          <rect x="16" y="24" width="6" height="32" fill="#C81D25" stroke="#161616" strokeWidth="1.8" />
+          <rect x="42" y="24" width="6" height="32" fill="#C81D25" stroke="#161616" strokeWidth="1.8" />
+          <circle cx="32" cy="42" r="6" fill="#B47B2B" />
+        </svg>
+      );
+
+    case 'amaterasu_celestial_palace':
+      return (
+        <svg viewBox="0 0 64 64" className={className} fill="none">
+          <circle cx="32" cy="18" r="12" fill="#C81D25" fillOpacity="0.85" />
+          <path d="M8 34 Q32 20 56 34 H8 Z" fill="#B47B2B" stroke="#161616" strokeWidth="2" />
+          <rect x="12" y="34" width="40" height="22" fill="#F4EFE6" stroke="#161616" strokeWidth="2.2" />
+          <circle cx="32" cy="45" r="5" fill="#B47B2B" />
+        </svg>
+      );
   }
 };
 

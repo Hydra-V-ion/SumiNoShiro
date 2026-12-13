@@ -158,21 +158,23 @@ export const SanctuaryView: React.FC = () => {
             <div className="parchment-panel px-2 py-1 text-xs font-mono-stats font-bold text-[#161616] whitespace-nowrap">
               Cité {sanctuary.gridSize}×{sanctuary.gridSize}
             </div>
-            {sanctuary.gridSize < 12 && (
+            {sanctuary.gridSize < 16 && (
               <button
                 type="button"
                 onClick={expandGrid}
                 disabled={
                   sanctuary.resources.blankScrolls < 1 ||
-                  (sanctuary.scribeLevel < 5 && sanctuary.gridSize >= 8)
+                  (sanctuary.scribeLevel < 5 && sanctuary.gridSize >= 8) ||
+                  (sanctuary.scribeLevel < 20 && sanctuary.gridSize >= 12)
                 }
                 className={`px-2 py-1 text-xs font-display font-bold border border-[#1A1917] flex items-center gap-1 whitespace-nowrap ${
                   sanctuary.resources.blankScrolls >= 1 &&
-                  (sanctuary.scribeLevel >= 5 || sanctuary.gridSize < 8)
+                  (sanctuary.scribeLevel >= 5 || sanctuary.gridSize < 8) &&
+                  (sanctuary.scribeLevel >= 20 || sanctuary.gridSize < 12)
                     ? 'bg-[#161616] text-[#FAF8F5] cursor-pointer'
                     : 'bg-[#EAE2D3] text-[#292524] opacity-75 cursor-not-allowed'
                 }`}
-                title="Agrandir la cité (1 Parchemin)"
+                title="Agrandir la cité (1 Parchemin — jusqu'à 16×16)"
               >
                 <Plus className="w-3.5 h-3.5" />
                 Agrandir
@@ -285,21 +287,23 @@ export const SanctuaryView: React.FC = () => {
             )}
           </div>
 
-          {sanctuary.gridSize < 12 && (
+          {sanctuary.gridSize < 16 && (
             <button
               type="button"
               onClick={expandGrid}
               disabled={
                 sanctuary.resources.blankScrolls < 1 ||
-                (sanctuary.scribeLevel < 5 && sanctuary.gridSize >= 8)
+                (sanctuary.scribeLevel < 5 && sanctuary.gridSize >= 8) ||
+                (sanctuary.scribeLevel < 20 && sanctuary.gridSize >= 12)
               }
               className={`px-3 py-2 text-sm font-display font-bold border-2 border-[#1A1917] flex items-center gap-1.5 shadow-[2px_2px_0px_#1A1917] ${
                 sanctuary.resources.blankScrolls >= 1 &&
-                (sanctuary.scribeLevel >= 5 || sanctuary.gridSize < 8)
+                (sanctuary.scribeLevel >= 5 || sanctuary.gridSize < 8) &&
+                (sanctuary.scribeLevel >= 20 || sanctuary.gridSize < 12)
                   ? 'bg-[#161616] text-[#FAF8F5] cursor-pointer hover:bg-[#C81D25]'
                   : 'bg-[#EAE2D3] text-[#292524] opacity-75 cursor-not-allowed'
               }`}
-              title="Agrandir la cité avec un Parchemin Vierge (Niv. 5 requis au-delà de 8×8)"
+              title="Agrandir la cité avec un Parchemin Vierge (Niv. 5 pour 8×8+, Niv. 20 pour 12×12 → 16×16)"
             >
               <Plus className="w-4 h-4" />
               Agrandir (1 Parchemin)

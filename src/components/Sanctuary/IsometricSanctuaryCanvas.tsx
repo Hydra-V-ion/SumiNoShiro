@@ -223,7 +223,7 @@ function drawVolumetricBuilding(
   isSelected: boolean
 ) {
   const fp = BUILDINGS[b.buildingId]?.footprint ?? 1;
-  const s = fp === 2 ? 1.75 : 1;
+  const s = fp === 3 ? 2.4 : fp === 2 ? 1.75 : 1;
   const lvl = b.level ?? 1;
   const isPathLike = b.buildingId === 'ink_path' || b.buildingId === 'calligraphic_bridge';
   const goldTrim = lvl >= 5;
@@ -261,9 +261,9 @@ function drawVolumetricBuilding(
       drawIsoBox(
         ctx,
         cx,
-        cy + 7 * (fp === 2 ? 1.4 : 1),
-        (fp === 2 ? 120 : 62),
-        (fp === 2 ? 60 : 31),
+        cy + 7 * (fp === 3 ? 1.85 : fp === 2 ? 1.4 : 1),
+        fp === 3 ? 176 : fp === 2 ? 120 : 62,
+        fp === 3 ? 88 : fp === 2 ? 60 : 31,
         6,
         '#9A9080',
         '#6E665B',
@@ -771,11 +771,158 @@ function drawVolumetricBuilding(
       ctx.fill();
       break;
     }
+
+    case 'shinsengumi_dojo': {
+      drawIsoBox(ctx, cx, cy + 4, 58, 29, 22, '#F4EFE6', '#EAE2D3', '#D4C8B4');
+      drawIrimoyaRoof(ctx, cx, cy - 18, 68, 34, 18, '#161616', goldTrim);
+      ctx.fillStyle = '#2E4A62';
+      ctx.fillRect(cx - 12, cy - 10, 24, 6);
+      break;
+    }
+
+    case 'wind_altar':
+    case 'thunder_altar':
+    case 'vermilion_fire_altar':
+    case 'primordial_ink_altar': {
+      const altarCol =
+        b.buildingId === 'wind_altar'
+          ? '#2F5D50'
+          : b.buildingId === 'thunder_altar'
+          ? '#B47B2B'
+          : b.buildingId === 'vermilion_fire_altar'
+          ? '#C81D25'
+          : '#161616';
+      drawIsoBox(ctx, cx, cy + 4, 52, 26, 12, '#EAE2D3', '#C9BFA9', '#9A9080');
+      ctx.strokeStyle = altarCol;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy - 12, 16, 8, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = altarCol;
+      ctx.beginPath();
+      ctx.arc(cx, cy - 22 + Math.sin(t * 3 + b.row) * 3, 6, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+
+    case 'scroll_exchange': {
+      drawIsoBox(ctx, cx, cy + 4, 58, 29, 20, '#F4EFE6', '#EAE2D3', '#D4C8B4');
+      drawIrimoyaRoof(ctx, cx, cy - 16, 66, 32, 16, '#292524', true);
+      ctx.fillStyle = '#C81D25';
+      ctx.beginPath();
+      ctx.arc(cx, cy - 6, 5, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+
+    case 'legendary_armory': {
+      drawIsoBox(ctx, cx, cy + 4, 60, 30, 24, '#292524', '#161616', '#161616');
+      drawIrimoyaRoof(ctx, cx, cy - 20, 70, 35, 18, '#161616', true);
+      drawLanternGlow(ctx, cx - 14, cy - 6, t);
+      drawLanternGlow(ctx, cx + 14, cy - 6, t);
+      break;
+    }
+
+    case 'sacred_onsen': {
+      drawIsoBox(ctx, cx, cy + 4, 58, 29, 10, '#EAE2D3', '#C9BFA9', '#9A9080');
+      ctx.fillStyle = '#2E4A62';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy - 6, 20, 10, 0, 0, Math.PI * 2);
+      ctx.fill();
+      const steam = (t * 0.7) % 1;
+      ctx.strokeStyle = `rgba(244, 239, 230, ${0.8 - steam * 0.6})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(cx - 6, cy - 10 - steam * 16);
+      ctx.quadraticCurveTo(cx, cy - 18 - steam * 16, cx - 4, cy - 26 - steam * 16);
+      ctx.moveTo(cx + 6, cy - 12 - steam * 14);
+      ctx.quadraticCurveTo(cx + 10, cy - 20 - steam * 14, cx + 6, cy - 28 - steam * 14);
+      ctx.stroke();
+      break;
+    }
+
+    case 'imperial_scriptorium': {
+      drawIsoBox(ctx, cx, cy + 12, 114, 57, 22, '#F4EFE6', '#EAE2D3', '#D4C8B4');
+      drawIrimoyaRoof(ctx, cx, cy - 10, 126, 62, 26, '#C81D25', true);
+      drawLanternGlow(ctx, cx - 26, cy - 4, t);
+      drawLanternGlow(ctx, cx + 26, cy - 4, t);
+      break;
+    }
+
+    case 'tengu_watchtower': {
+      drawIsoBox(ctx, cx, cy + 4, 44, 22, 36, '#3D3A35', '#292524', '#161616');
+      drawIrimoyaRoof(ctx, cx, cy - 32, 58, 28, 18, '#C81D25', true);
+      drawLanternGlow(ctx, cx, cy - 20, t);
+      break;
+    }
+
+    case 'deities_shrine': {
+      drawIsoBox(ctx, cx, cy + 12, 112, 56, 22, '#F4EFE6', '#EAE2D3', '#D4C8B4');
+      drawIrimoyaRoof(ctx, cx, cy - 10, 124, 60, 26, '#161616', true);
+      ctx.strokeStyle = '#B47B2B';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.arc(cx, cy - 38, 11, 0, Math.PI * 2);
+      ctx.stroke();
+      break;
+    }
+
+    case 'grand_tenshu_keep': {
+      // Monumental 3x3 Tenshu Keep
+      drawIsoBox(ctx, cx, cy + 18, 174, 87, 26, '#3D3A35', '#292524', '#161616');
+      drawIsoBox(ctx, cx, cy - 8, 134, 67, 24, '#F4EFE6', '#EAE2D3', '#D4C8B4');
+      drawIrimoyaRoof(ctx, cx, cy - 32, 158, 78, 26, '#161616', true);
+      drawIsoBox(ctx, cx, cy - 52, 92, 46, 22, '#F4EFE6', '#EAE2D3', '#D4C8B4');
+      drawIrimoyaRoof(ctx, cx, cy - 74, 112, 54, 24, '#C81D25', true);
+      drawLanternGlow(ctx, cx - 38, cy - 14, t);
+      drawLanternGlow(ctx, cx + 38, cy - 14, t);
+      break;
+    }
+
+    case 'horizon_grand_torii': {
+      // Monumental 3x3 Vermilion Grand Torii
+      drawIsoBox(ctx, cx, cy + 18, 168, 84, 10, '#EAE2D3', '#C9BFA9', '#9A9080');
+      ctx.fillStyle = '#C81D25';
+      ctx.strokeStyle = '#161616';
+      ctx.lineWidth = 2;
+      ctx.fillRect(cx - 56, cy - 72, 16, 84);
+      ctx.strokeRect(cx - 56, cy - 72, 16, 84);
+      ctx.fillRect(cx + 40, cy - 72, 16, 84);
+      ctx.strokeRect(cx + 40, cy - 72, 16, 84);
+      ctx.beginPath();
+      ctx.moveTo(cx - 86, cy - 76);
+      ctx.quadraticCurveTo(cx, cy - 60, cx + 86, cy - 76);
+      ctx.lineTo(cx + 78, cy - 60);
+      ctx.quadraticCurveTo(cx, cy - 48, cx - 78, cy - 60);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#B47B2B';
+      ctx.fillRect(cx - 10, cy - 64, 20, 18);
+      break;
+    }
+
+    case 'amaterasu_celestial_palace': {
+      // Monumental 3x3 Celestial Solar Palace
+      drawIsoBox(ctx, cx, cy + 18, 174, 87, 22, '#F4EFE6', '#EAE2D3', '#D4C8B4');
+      drawIrimoyaRoof(ctx, cx, cy - 4, 184, 90, 28, '#161616', true);
+      drawIsoBox(ctx, cx, cy - 28, 118, 59, 24, '#FAF8F5', '#F4EFE6', '#EAE2D3');
+      drawIrimoyaRoof(ctx, cx, cy - 52, 136, 66, 28, '#C81D25', true);
+      // Floating Golden Sun Disc above the Palace
+      ctx.fillStyle = 'rgba(200, 29, 37, 0.85)';
+      ctx.beginPath();
+      ctx.arc(cx, cy - 98 + Math.sin(t * 2) * 3, 16, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#B47B2B';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      break;
+    }
   }
 
   // === 5-TIER ARCHITECTURAL VISUAL EVOLUTION (Niv. 2 -> Niv. 5) ===
   if (!isPathLike) {
-    const topOffset = fp === 2 ? 62 : 34;
+    const topOffset = fp === 3 ? 92 : fp === 2 ? 62 : 34;
 
     // Level 2+: Hanging warm lantern on right eave
     if (lvl >= 2) {
@@ -969,7 +1116,7 @@ export const IsometricSanctuaryCanvas: React.FC<IsoCanvasProps> = ({
       const oldLvl = prevMap.get(b.instanceId);
       if (oldLvl === undefined || lvl > oldLvl) {
         const fp = BUILDINGS[b.buildingId]?.footprint ?? 1;
-        const pt = gridToIso(fp === 2 ? b.row + 1 : b.row + 0.5, fp === 2 ? b.col + 1 : b.col + 0.5);
+        const pt = gridToIso(b.row + fp * 0.5, b.col + fp * 0.5);
         inkFxRef.current.spawnBuildSplatter(pt.x, pt.y);
       }
     }
@@ -1272,8 +1419,8 @@ export const IsometricSanctuaryCanvas: React.FC<IsoCanvasProps> = ({
 
       for (const b of sortedBuildings) {
         const fp = BUILDINGS[b.buildingId]?.footprint ?? 1;
-        const centerR = fp === 2 ? b.row + 1 : b.row + 0.5;
-        const centerC = fp === 2 ? b.col + 1 : b.col + 0.5;
+        const centerR = b.row + fp * 0.5;
+        const centerC = b.col + fp * 0.5;
         const pt = gridToIso(centerR, centerC);
         drawVolumetricBuilding(ctx, b, pt.x, pt.y, t, b.instanceId === selInst);
 
@@ -1302,7 +1449,7 @@ export const IsometricSanctuaryCanvas: React.FC<IsoCanvasProps> = ({
           const accMs = nowMs - accStart;
           const bobY = Math.sin(t * 3 + b.row) * 3;
           const bx = pt.x;
-          const by = pt.y - (fp === 2 ? 112 : 66) + bobY;
+          const by = pt.y - (fp === 3 ? 148 : fp === 2 ? 112 : 66) + bobY;
 
           if (accMs >= 30000) {
             const label = def.baseProduction.pureInk ? '+8墨' : '+8杉';

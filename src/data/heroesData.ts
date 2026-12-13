@@ -10,6 +10,7 @@ import {
   SquadSynergyBonus,
 } from '../types/game';
 import { EQUIPMENT_TEMPLATES } from './endgameData';
+import { V11_HEROES, V11_POWERS } from './v11Content';
 
 export const RARITY_ORDER: HeroRarity[] = ['common', 'rare', 'epic', 'legendary', 'mythic'];
 
@@ -813,13 +814,20 @@ export const HEROES: Record<HeroId, HeroDefinition> = {
     skillCooldown: 5.2,
     colorAccent: '#7A161E',
   },
-};
+  ...(V11_HEROES as Record<string, HeroDefinition>),
+} as Record<HeroId, HeroDefinition>;
 
 export const HERO_ORDER: HeroId[] = [
   'susanoo',
   'amaterasu',
   'raijin',
   'tsukuyomi',
+  'izanagi',
+  'izanami',
+  'bishamonten',
+  'benzaiten',
+  'orochi',
+  'fujin',
   'kojiro',
   'musashi',
   'nobunaga',
@@ -830,6 +838,12 @@ export const HERO_ORDER: HeroId[] = [
   'ieyasu',
   'tametomo',
   'tamamo',
+  'raiko',
+  'kintoki',
+  'ryoma',
+  'mitsuhide',
+  'kaguya',
+  'shuten',
   'tomoe',
   'seimei',
   'hanzo',
@@ -839,6 +853,13 @@ export const HERO_ORDER: HeroId[] = [
   'tadakatsu',
   'chiyome',
   'kotaro',
+  'okita',
+  'hijikata',
+  'saito',
+  'keiji',
+  'motonari',
+  'motochika',
+  'tsuna',
   'jiro',
   'benkei',
   'kaze',
@@ -846,12 +867,17 @@ export const HERO_ORDER: HeroId[] = [
   'goro',
   'sora_hawk',
   'goro_smith',
+  'kenji',
+  'shinobu',
+  'tetsuo',
   'kenta',
   'hana',
   'taro',
   'riku',
   'sora',
   'ren',
+  'daiki',
+  'yumi',
 ];
 
 export function computeSquadSynergies(squadIds: HeroId[]): SquadSynergyBonus[] {
@@ -1418,11 +1444,13 @@ export const POWERS: Record<PowerId, PowerDefinition> = {
     baseValue: 10,
     unit: '% Encre→ATQ',
   },
-};
+  ...(V11_POWERS as Record<string, PowerDefinition>),
+} as Record<PowerId, PowerDefinition>;
 
 export const POWER_ORDER = Object.keys(POWERS) as PowerId[];
+export const DRAWABLE_POWER_ORDER = POWER_ORDER.filter((id) => !POWERS[id].isTranscendent);
 
-export function getPowerRankValue(powerId: PowerId, rank: 1 | 2 | 3 | 4 | 5): number {
-  const mult = rank === 1 ? 1 : rank === 2 ? 1.85 : rank === 3 ? 3.1 : rank === 4 ? 5.0 : 7.8;
+export function getPowerRankValue(powerId: PowerId, rank: number): number {
+  const mult = Math.pow(1.62, Math.max(0, rank - 1));
   return Math.round(POWERS[powerId].baseValue * mult);
 }

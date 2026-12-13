@@ -5,6 +5,7 @@ import {
   getPowerRankValue,
   HEROES,
 } from '../data/heroesData';
+import { STAGE_MODIFIERS, V11_BOSS_NAMES, V11_ENEMIES } from '../data/v11Content';
 import {
   BattlefieldUnit,
   BossTelegraph,
@@ -24,6 +25,7 @@ import {
   OwnedHeroState,
   SanctuaryBonuses,
   SlashEffect,
+  StageModifier,
 } from '../types/game';
 import { BATTLEFIELD_HEIGHT, BATTLEFIELD_WIDTH, LANE_Y } from './combatEngine';
 
@@ -52,6 +54,7 @@ export interface AfkStepCallbacks {
 export interface AfkSnapshot extends CombatSnapshot {
   stage: number;
   dungeonMode: DungeonMode;
+  stageModifier: StageModifier | null;
   timeRemaining?: number;
   scrollDistance: number;
   isBossStage: boolean;
@@ -80,7 +83,9 @@ export class AfkSquadSimulation {
   private inventory: EquipmentItem[];
   private celestialTalents: Record<CelestialTalentId, number>;
   private bonuses: SanctuaryBonuses;
-  private powers: (EquippedPower | null)[];
+  private powers: EquippedPower[];
+  private stageModifier: StageModifier | null = null;
+  private ruptureTimer = 0;
 
   private units: BattlefieldUnit[] = [];
   private projectiles: InkProjectile[] = [];
@@ -121,7 +126,7 @@ export class AfkSquadSimulation {
     squadIds: HeroId[],
     ownedHeroes: Partial<Record<HeroId, OwnedHeroState>>,
     bonuses: SanctuaryBonuses,
-    powers: (EquippedPower | null)[],
+    powers: EquippedPower[],
     dungeonMode: DungeonMode = 'campaign',
     inventory: EquipmentItem[] = [],
     celestialTalents: Record<CelestialTalentId, number> = {
@@ -150,7 +155,7 @@ export class AfkSquadSimulation {
   public updateContext(
     ownedHeroes: Partial<Record<HeroId, OwnedHeroState>>,
     bonuses: SanctuaryBonuses,
-    powers: (EquippedPower | null)[],
+    powers: EquippedPower[],
     inventory: EquipmentItem[] = this.inventory,
     celestialTalents: Record<CelestialTalentId, number> = this.celestialTalents
   ) {
@@ -180,6 +185,12 @@ export class AfkSquadSimulation {
     let berserkerMaxPct = 0;
     let hasResurrection = false;
     let flatAtkFromInk = 0;
+    let executeThreshold = 0;
+    let lootMagnetMult = 1;
+    let runXpBonusMult = 1;
+    let critDmgMult = 2.0;
+    let hasScrollRupture = false;
+    let commonAscensionMult = 1;
 
     for (const slot of this.powers) {
       if (!slot) continue;
@@ -187,43 +198,62 @@ export class AfkSquadSimulation {
       switch (slot.powerId) {
         case 'lightning_blade':
         case 'chain_lightning':
+        case 'elemental_overload':
+        case 'fujin_raijin_wrath':
           lightningPct += val;
+          if (slot.powerId === 'fujin_raijin_wrath') meteorPct += val * 0.7;
           break;
         case 'crit_mastery':
           critChance += val;
           break;
+        case 'katana_mastery':
+          critDmgMult += val;
+          break;
         case 'taiko_shockwave':
         case 'bamboo_spears':
         case 'vermilion_phoenix_breath':
+        case 'shamisen_wave':
           taikoPct += val;
           break;
         case 'pure_water_heal':
         case 'phoenix_feather':
+        case 'hot_spring_regen':
+        case 'second_wind':
           healPctPerSec += val;
           break;
         case 'signature_awakening':
         case 'dragon_breath':
+        case 'mythic_resonance':
           skillMult += val;
           break;
         case 'ink_armor':
         case 'iron_fortress':
+        case 'jade_skin':
+        case 'temp_invulnerability':
           dmgReduction += val;
           break;
         case 'lotus_blessing':
+        case 'torii_barrier':
           dmgReduction += val * 0.6;
           healPctPerSec += 0.015 * slot.rank;
           break;
         case 'mirror_shield':
         case 'mirror_counter':
+        case 'absorbing_ink_shield':
           dmgReduction += val * 0.4;
           reflectPct += val;
           break;
         case 'vermilion_petals':
         case 'vermilion_vampirism':
         case 'kyuketsu_blade':
+        case 'vermilion_butterflies':
+        case 'asura_demon_thirst':
           lifesteal += val;
+          if (slot.powerId === 'asura_demon_thirst') atkSpeedMult += 0.65;
           break;
         case 'cutting_wind':
+        case 'phantom_double_strike':
+        case 'frenzied_tempo':
           atkSpeedMult += val;
           break;
         case 'thunder_drum':
@@ -232,9 +262,17 @@ export class AfkSquadSimulation {
           break;
         case 'shogun_aura':
         case 'frost_blade':
+        case 'corrosive_ink_venom':
+        case 'piercing_arrows':
+        case 'imperial_command':
           globalAtkMult += val;
+          if (slot.powerId === 'imperial_command') {
+            atkSpeedMult += 0.4;
+            dmgReduction += 0.25;
+          }
           break;
         case 'daimyo_banner':
+        case 'ancestors_heritage':
           globalAtkMult += val;
           atkSpeedMult += val * 0.5;
           dmgReduction += val * 0.4;
@@ -244,6 +282,7 @@ export class AfkSquadSimulation {
           skillMult += val;
           break;
         case 'void_slash':
+        case 'imperial_armor_break':
           bossDmgMult += val;
           break;
         case 'ink_meteor':
@@ -251,6 +290,14 @@ export class AfkSquadSimulation {
         case 'katana_rain':
         case 'poison_kunai_rain':
         case 'dimensional_slash':
+        case 'ink_crow_swarm':
+        case 'origami_dragon':
+        case 'lunar_orbs':
+        case 'northern_ice_lances':
+        case 'stone_golem_summon':
+        case 'rising_sun_beam':
+        case 'calligraphy_meteors':
+        case 'explosive_shadow_deluge':
           meteorPct += val;
           break;
         case 'seal_explosion':
@@ -268,7 +315,8 @@ export class AfkSquadSimulation {
         case 'resurrection_beads':
           hasResurrection = true;
           break;
-        case 'elemental_harmony': {
+        case 'elemental_harmony':
+        case 'element_catalyst': {
           const uniqueEls = new Set(this.squadIds.map((id) => HEROES[id]?.element)).size;
           globalAtkMult += uniqueEls * val;
           break;
@@ -276,8 +324,34 @@ export class AfkSquadSimulation {
         case 'master_scribe_pact':
           flatAtkFromInk += this.bonuses.pureInkPerSec * val;
           break;
+        case 'execution_blade':
+          executeThreshold = Math.max(executeThreshold, Math.min(0.3, val));
+          break;
+        case 'loot_magnet':
+          lootMagnetMult += val;
+          break;
+        case 'scribe_xp_blessing':
+          runXpBonusMult += val;
+          break;
+        case 'common_ascension':
+          commonAscensionMult += val;
+          break;
+        case 'power_overcharge':
+          globalAtkMult += this.powers.length * val;
+          break;
+        case 'celestial_scroll_rupture':
+          hasScrollRupture = true;
+          break;
       }
     }
+
+    // Sanctuary Onsen & Tengu Watchtower bonuses
+    healPctPerSec += this.bonuses.onsenRegenPct ?? 0;
+    critChance += this.bonuses.tenguCritBonusPct ?? 0;
+
+    // Stage Modifier bonuses
+    if (this.stageModifier?.critBonusPct) critChance += this.stageModifier.critBonusPct;
+    if (this.stageModifier?.lootMult) lootMagnetMult *= this.stageModifier.lootMult;
 
     // Squad synergies (amplified by Shogun Military Academy)
     const synMult = 1 + (this.bonuses.synergyBoostPct ?? 0);
@@ -290,7 +364,7 @@ export class AfkSquadSimulation {
       if (syn.healPct) healPctPerSec += syn.healPct * 0.04 * synMult;
     }
 
-    // Passive Hero Squad Auras (Nobunaga, Ieyasu, Tsukuyomi, Sora Hawk, Hideyoshi, Ren)
+    // Passive Hero Squad Auras (V9 + V10 + V11)
     if (this.squadIds.includes('nobunaga')) globalAtkMult += 0.2;
     if (this.squadIds.includes('ieyasu')) {
       dmgReduction += 0.3;
@@ -298,32 +372,44 @@ export class AfkSquadSimulation {
     }
     if (this.squadIds.includes('ren')) dmgReduction += 0.1;
     if (this.squadIds.includes('sora_hawk')) atkSpeedMult += 0.1;
+    if (this.squadIds.includes('fujin')) atkSpeedMult += 0.5;
+    if (this.squadIds.includes('bishamonten')) skillMult *= 2.0;
+    if (this.squadIds.includes('benzaiten')) skillMult += 0.5;
+    if (this.squadIds.includes('izanagi')) hasResurrection = true;
     if (this.squadIds.includes('tsukuyomi')) {
       enemySlowPct += 0.4;
       critChance += 0.35;
     }
-    const hideyoshiLootMult = this.squadIds.includes('hideyoshi') ? 1.35 : 1;
+    const hideyoshiLootMult =
+      (this.squadIds.includes('hideyoshi') ? 1.35 : 1) *
+      (this.squadIds.includes('ryoma') ? 1.4 : 1) *
+      lootMagnetMult;
 
     return {
       lightningPct,
       critChance: Math.min(0.95, critChance),
+      critDmgMult,
       taikoPct,
       healPctPerSec,
       skillMult,
-      dmgReduction: Math.min(0.78, dmgReduction),
+      dmgReduction: Math.min(0.82, dmgReduction),
       reflectPct,
-      lifesteal: Math.min(0.55, lifesteal),
+      lifesteal: Math.min(0.6, lifesteal),
       atkSpeedMult,
       globalAtkMult,
       bossDmgMult,
       meteorPct,
       sealExplosionPct,
       echoChance,
-      enemySlowPct: Math.min(0.6, enemySlowPct),
+      enemySlowPct: Math.min(0.65, enemySlowPct),
       berserkerMaxPct,
       hasResurrection,
       flatAtkFromInk,
       hideyoshiLootMult,
+      executeThreshold,
+      runXpBonusMult,
+      hasScrollRupture,
+      commonAscensionMult,
     };
   }
 
@@ -388,20 +474,26 @@ export class AfkSquadSimulation {
     this.enemiesKilledInStage = 0;
     this.resurrectionUsedInStage = false;
 
+    // Random Stage Modifier every 3 stages in Campaign
+    if (this.dungeonMode === 'campaign' && stageNum % 3 === 0) {
+      this.stageModifier = STAGE_MODIFIERS[(Math.floor(stageNum / 3) - 1) % STAGE_MODIFIERS.length];
+    } else {
+      this.stageModifier = null;
+    }
+
     if (this.dungeonMode === 'boss_tower') {
-      // Direct consecutive Boss gauntlet!
-      const isMajor = stageNum % 3 === 0;
+      const bossDef = V11_BOSS_NAMES[(stageNum - 1) % V11_BOSS_NAMES.length];
       this.pendingSpawns.push({
-        archetype: isMajor ? 'oni_warlord' : 'oni_miniboss',
-        name: isMajor ? `Seigneur Tour #${stageNum}` : `Gardien Tour #${stageNum}`,
-        kanji: isMajor ? '王' : '魔',
-        delay: 0.5,
+        archetype: bossDef.archetype,
+        name: `${bossDef.name} (T.${stageNum})`,
+        kanji: bossDef.kanji,
+        delay: 0.45,
         isBoss: true,
         hpMult: 4.5 + stageNum * 0.9,
         atkMult: 1.5 + stageNum * 0.15,
-        range: 72,
+        range: 74,
         speed: 44,
-        radius: isMajor ? 34 : 28,
+        radius: 32,
       });
       soundEngine.playBossRoar();
       this.totalStageEnemies = 1;
@@ -420,88 +512,34 @@ export class AfkSquadSimulation {
         : Math.min(10, 4 + Math.floor(stageNum / 3));
 
     for (let i = 0; i < count; i++) {
-      const roll = Math.random();
-      if (roll < 0.34) {
-        this.pendingSpawns.push({
-          archetype: 'oni_grunt',
-          name: 'Oni Éclaireur',
-          kanji: '鬼',
-          delay: 0.25 + i * 0.55,
-          isBoss: false,
-          hpMult: 1,
-          atkMult: 1,
-          range: 48,
-          speed: 68,
-          radius: 17,
-        });
-      } else if (roll < 0.58) {
-        this.pendingSpawns.push({
-          archetype: 'ink_specter',
-          name: "Spectre d'Encre",
-          kanji: '霊',
-          delay: 0.25 + i * 0.55,
-          isBoss: false,
-          hpMult: 0.85,
-          atkMult: 1.15,
-          range: 64,
-          speed: 82,
-          radius: 16,
-        });
-      } else if (roll < 0.8) {
-        this.pendingSpawns.push({
-          archetype: 'crimson_archer',
-          name: 'Archer Vermillon',
-          kanji: '射',
-          delay: 0.35 + i * 0.6,
-          isBoss: false,
-          hpMult: 0.78,
-          atkMult: 1.05,
-          range: 205,
-          speed: 58,
-          radius: 16,
-        });
-      } else {
-        this.pendingSpawns.push({
-          archetype: 'oni_brute',
-          name: 'Brute Oni',
-          kanji: '剛',
-          delay: 0.4 + i * 0.65,
-          isBoss: false,
-          hpMult: 1.75,
-          atkMult: 1.2,
-          range: 54,
-          speed: 48,
-          radius: 22,
-        });
-      }
+      const pick = V11_ENEMIES[Math.floor(Math.random() * V11_ENEMIES.length)];
+      this.pendingSpawns.push({
+        archetype: pick.archetype,
+        name: pick.name,
+        kanji: pick.kanji,
+        delay: 0.25 + i * 0.55,
+        isBoss: false,
+        hpMult: pick.hpMult,
+        atkMult: pick.atkMult,
+        range: pick.range,
+        speed: pick.speed,
+        radius: pick.radius,
+      });
     }
 
-    if (isMiniBoss) {
+    if (isMiniBoss || isLegendaryBoss) {
+      const bossDef = V11_BOSS_NAMES[(Math.floor(stageNum / 5) - 1) % V11_BOSS_NAMES.length];
       this.pendingSpawns.push({
-        archetype: 'oni_miniboss',
-        name: `Mini-Boss Oni (P.${stageNum})`,
-        kanji: '魔',
-        delay: 1.2,
+        archetype: bossDef.archetype,
+        name: `${bossDef.name} (P.${stageNum})`,
+        kanji: bossDef.kanji,
+        delay: 1.25,
         isBoss: true,
-        hpMult: 4.5,
-        atkMult: 1.75,
-        range: 66,
-        speed: 42,
-        radius: 28,
-      });
-      soundEngine.playBossRoar();
-    } else if (isLegendaryBoss) {
-      this.pendingSpawns.push({
-        archetype: 'oni_warlord',
-        name: `Seigneur Oni (P.${stageNum})`,
-        kanji: '王',
-        delay: 1.4,
-        isBoss: true,
-        hpMult: 8.5,
-        atkMult: 2.25,
-        range: 76,
-        speed: 38,
-        radius: 34,
+        hpMult: isLegendaryBoss ? 8.5 : 4.5,
+        atkMult: isLegendaryBoss ? 2.2 : 1.7,
+        range: 74,
+        speed: 40,
+        radius: isLegendaryBoss ? 34 : 28,
       });
       soundEngine.playBossRoar();
     }
@@ -511,10 +549,13 @@ export class AfkSquadSimulation {
 
   private spawnEnemyFromQueue(item: AfkSquadSimulation['pendingSpawns'][number]) {
     const lane = (item.isBoss ? 1 : Math.floor(Math.random() * 3)) as LaneIndex;
-    const hpScale = Math.pow(1.16, this.stage - 1);
-    const atkScale = Math.pow(1.12, this.stage - 1);
-    const hp = Math.round(92 * hpScale * item.hpMult);
-    const dmg = Math.round(12 * atkScale * item.atkMult);
+    const diffMult = 1 - (this.bonuses.horizonDifficultyReduction ?? 0);
+    const modHp = this.stageModifier?.enemyHpMult ?? 1;
+    const modSpd = this.stageModifier?.enemySpeedMult ?? 1;
+    const hpScale = Math.pow(1.16, this.stage - 1) * diffMult * modHp;
+    const atkScale = Math.pow(1.12, this.stage - 1) * diffMult;
+    const hp = Math.max(25, Math.round(92 * hpScale * item.hpMult));
+    const dmg = Math.max(4, Math.round(12 * atkScale * item.atkMult));
 
     this.units.push({
       id: nextId('enemy'),
@@ -534,7 +575,7 @@ export class AfkSquadSimulation {
       bossSlamTimer: item.isBoss ? 4.5 : undefined,
       walkPhase: Math.random() * 6,
       range: item.range,
-      moveSpeed: item.speed,
+      moveSpeed: item.speed * modSpd,
       radius: item.radius,
       isBoss: item.isBoss,
       hitFlash: 0,
@@ -794,6 +835,32 @@ export class AfkSquadSimulation {
       return;
     }
 
+    // Transcendent Power: Rupture du Rouleau Céleste (slices ALL enemies every 4s!)
+    if ((pwr.hasScrollRupture || this.stageModifier?.lightningStorm) && enemies.length > 0) {
+      this.ruptureTimer += dt;
+      if (this.ruptureTimer >= 4.0) {
+        this.ruptureTimer = 0;
+        const avgAtk = heroes.reduce((s, h) => s + h.damage, 0) / heroes.length;
+        const dmg = Math.round(avgAtk * (pwr.hasScrollRupture ? 3.2 : 1.4) * pwr.globalAtkMult);
+        this.shakeIntensity = Math.max(this.shakeIntensity, 5);
+        for (const e of enemies) {
+          e.hp -= dmg;
+          e.hitFlash = 0.2;
+          this.addSlash(e.x, e.y, '#C81D25');
+          this.floatingTexts.push({
+            id: nextId('ft'),
+            x: e.x,
+            y: e.y - 26,
+            text: `-${dmg}`,
+            color: '#7A161E',
+            isCrit: true,
+            life: 0.8,
+            maxLife: 0.8,
+          });
+        }
+      }
+    }
+
     // Periodic AoE powers (Ink Meteor, Shadow Wolves, Katana Rain)
     if (pwr.meteorPct > 0 && enemies.length > 0) {
       this.periodicPowerTimer += dt;
@@ -872,9 +939,19 @@ export class AfkSquadSimulation {
             const isCrit = Math.random() < pwr.critChance + (h.critChance ?? 0);
             const bossMult = target.isBoss ? pwr.bossDmgMult : 1;
             const rangedBonus = h.range >= 150 ? 1 + (this.bonuses.rangedAoeBonusPct ?? 0) : 1;
+            const commonBoost =
+              h.heroId && HEROES[h.heroId]?.rarity === 'common' ? pwr.commonAscensionMult : 1;
             const dmg = Math.round(
-              (h.damage + pwr.flatAtkFromInk) * pwr.globalAtkMult * bossMult * rangedBonus * (isCrit ? 2.0 : 1.0)
+              (h.damage + pwr.flatAtkFromInk) *
+                pwr.globalAtkMult *
+                bossMult *
+                rangedBonus *
+                commonBoost *
+                (isCrit ? pwr.critDmgMult : 1.0)
             );
+            if (!target.isBoss && pwr.executeThreshold > 0 && target.hp / target.maxHp <= pwr.executeThreshold) {
+              target.hp = 0;
+            }
 
             if (h.range >= 150) {
               // Ranged visible projectile (arrow / fireball / bolt)
@@ -1165,7 +1242,7 @@ export class AfkSquadSimulation {
                 : Math.random() < 0.14
                 ? 1
                 : 0,
-            runXp: Math.round((u.isBoss ? 45 : 14) * xpBoost),
+            runXp: Math.round((u.isBoss ? 45 : 14) * xpBoost * pwr.runXpBonusMult),
             masterXp: Math.round((u.isBoss ? 24 : 2) * xpBoost),
             equipDropChance: Math.min(0.95, baseDrop * equipBoost),
           });
@@ -1275,6 +1352,7 @@ export class AfkSquadSimulation {
     return {
       stage: this.stage,
       dungeonMode: this.dungeonMode,
+      stageModifier: this.stageModifier,
       timeRemaining: this.timeRemaining,
       scrollDistance: this.scrollDistance,
       isBossStage: this.dungeonMode === 'boss_tower' || this.stage % 10 === 0,

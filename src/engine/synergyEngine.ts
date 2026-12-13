@@ -14,13 +14,14 @@ export function getOccupiedCells(
   b: Pick<PlacedBuilding, 'buildingId' | 'row' | 'col'>
 ): { row: number; col: number }[] {
   const fp = BUILDINGS[b.buildingId]?.footprint ?? 1;
-  if (fp === 2) {
-    return [
-      { row: b.row, col: b.col },
-      { row: b.row, col: b.col + 1 },
-      { row: b.row + 1, col: b.col },
-      { row: b.row + 1, col: b.col + 1 },
-    ];
+  if (fp > 1) {
+    const cells: { row: number; col: number }[] = [];
+    for (let dr = 0; dr < fp; dr++) {
+      for (let dc = 0; dc < fp; dc++) {
+        cells.push({ row: b.row + dr, col: b.col + dc });
+      }
+    }
+    return cells;
   }
   return [{ row: b.row, col: b.col }];
 }
@@ -48,8 +49,8 @@ export function canPlaceFootprint(
 
 function getBuildingCenter(b: PlacedBuilding): { row: number; col: number } {
   const fp = BUILDINGS[b.buildingId]?.footprint ?? 1;
-  if (fp === 2) {
-    return { row: b.row + 0.5, col: b.col + 0.5 };
+  if (fp > 1) {
+    return { row: b.row + (fp - 1) * 0.5, col: b.col + (fp - 1) * 0.5 };
   }
   return { row: b.row, col: b.col };
 }
@@ -87,11 +88,16 @@ export function computeSanctuaryBonuses(buildings: PlacedBuilding[]): SanctuaryB
   let synergyBoostPct = 0;
   let heroUpgradeDiscountPct = 0;
   let celestialPagodaMult = 1;
+  let onsenRegenPct = 0;
+  let tenguCritBonusPct = 0;
+  let horizonDifficultyReduction = 0;
+  let mythicGachaBonusMult = 1;
 
   const hasTenshu = buildings.some((b) => b.buildingId === 'tenshu_castle');
   const hasKaresansui = buildings.some((b) => b.buildingId === 'karesansui_garden');
   const hasCedarWarehouse = buildings.some((b) => b.buildingId === 'cedar_warehouse');
   const hasCelestialPagoda = buildings.some((b) => b.buildingId === 'celestial_nine_roof_pagoda');
+  const hasAmaterasuPalace = buildings.some((b) => b.buildingId === 'amaterasu_celestial_palace');
   const bellFoundryCount = buildings.filter((b) => b.buildingId === 'bronze_bell_foundry').length;
   const pathSynergyMult = hasTenshu ? 2 : 1;
 
@@ -466,7 +472,58 @@ export function computeSanctuaryBonuses(buildings: PlacedBuilding[]): SanctuaryB
         heroUpgradeDiscountPct = Math.min(0.4, heroUpgradeDiscountPct + 0.2);
         break;
       case 'celestial_nine_roof_pagoda':
-        celestialPagodaMult = 1.5;
+        celestialPagodaMult = Math.max(celestialPagodaMult, 1.5);
+        break;
+      case 'shinsengumi_dojo':
+        meleeDamageBonusPct += 0.2 * mult;
+        meleeSummonSpeedMult += 0.15 * mult;
+        break;
+      case 'wind_altar':
+        meleeSummonSpeedMult += 0.15 * mult;
+        rangedSummonSpeedMult += 0.15 * mult;
+        break;
+      case 'thunder_altar':
+        meleeDamageBonusPct += 0.15 * mult;
+        break;
+      case 'vermilion_fire_altar':
+        meleeDamageBonusPct += 0.2 * mult;
+        tenguCritBonusPct += 0.08 * mult;
+        break;
+      case 'primordial_ink_altar':
+        globalUnitHpBonusPct += 0.25 * mult;
+        break;
+      case 'scroll_exchange':
+        vermilionSealsPerSec += 0.12 * mult;
+        scrollFragmentsPerSec += 1.8 * mult;
+        break;
+      case 'legendary_armory':
+        globalUnitHpBonusPct += 0.2 * mult;
+        meleeDamageBonusPct += 0.2 * mult;
+        break;
+      case 'sacred_onsen':
+        onsenRegenPct += 0.03 * mult;
+        break;
+      case 'imperial_scriptorium':
+        xpPerSec += 4.0 * mult;
+        break;
+      case 'tengu_watchtower':
+        tenguCritBonusPct += 0.18 * mult;
+        rangedAoeBonusPct += 0.25 * mult;
+        break;
+      case 'deities_shrine':
+        mythicGachaBonusMult *= 1.8;
+        break;
+      case 'grand_tenshu_keep':
+        globalUnitHpBonusPct += 0.4 * levelMult;
+        meleeDamageBonusPct += 0.4 * levelMult;
+        synergyBoostPct += 0.25;
+        break;
+      case 'horizon_grand_torii':
+        horizonDifficultyReduction = 0.3;
+        celestialPagodaMult = Math.max(celestialPagodaMult, 1.4);
+        break;
+      case 'amaterasu_celestial_palace':
+        celestialPagodaMult = Math.max(celestialPagodaMult, 2.0);
         break;
     }
   }
@@ -503,6 +560,16 @@ export function computeSanctuaryBonuses(buildings: PlacedBuilding[]): SanctuaryB
     meleeDamageBonusPct += 0.5;
   }
 
+  // Amaterasu Celestial Palace (3x3): +100% all hero stats & +100% global production!
+  if (hasAmaterasuPalace) {
+    pureInkPerSec *= 2.0;
+    cedarWoodPerSec *= 2.0;
+    scrollFragmentsPerSec *= 2.0;
+    vermilionSealsPerSec *= 2.0;
+    globalUnitHpBonusPct += 1.0;
+    meleeDamageBonusPct += 1.0;
+  }
+
   return {
     pureInkPerSec: Math.max(0.5, pureInkPerSec),
     cedarWoodPerSec: Math.max(0.2, cedarWoodPerSec),
@@ -536,6 +603,10 @@ export function computeSanctuaryBonuses(buildings: PlacedBuilding[]): SanctuaryB
     synergyBoostPct,
     heroUpgradeDiscountPct,
     celestialPagodaMult,
+    onsenRegenPct,
+    tenguCritBonusPct,
+    horizonDifficultyReduction,
+    mythicGachaBonusMult,
     cellBonuses,
     synergyLinks,
   };
